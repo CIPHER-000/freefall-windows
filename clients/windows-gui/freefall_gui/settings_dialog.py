@@ -252,6 +252,16 @@ class SettingsDialog(QDialog):
         self.seconds_spin.setSuffix(" seconds")
         layout.addWidget(_label("Longest a task may run"))
         layout.addWidget(self.seconds_spin)
+        self.unlimited_turns_check = QCheckBox(
+            "No limit on planning turns"
+        )
+        layout.addWidget(self.unlimited_turns_check)
+        layout.addWidget(
+            _hint(
+                "Keep planning until the task is done, you stop it, or the longest-a-task "
+                "limit is reached. Safety checks still apply."
+            )
+        )
         self.overlay_check = QCheckBox("Show the floating status pill while Freefall works")
         layout.addWidget(self.overlay_check)
         self.drive_check = QCheckBox("Allow Drive mode (uses your real mouse and keyboard)")
@@ -374,6 +384,7 @@ class SettingsDialog(QDialog):
             self.mode_combo.setCurrentIndex(mode_index)
         self._mode_hint()
         self.seconds_spin.setValue(int(settings.task_timeout_s))
+        self.unlimited_turns_check.setChecked(bool(settings.unlimited_turns))
         self.overlay_check.setChecked(settings.show_overlay)
         self.drive_check.setChecked(bool(settings.drive_allowed))
         self.auto_approve_check.setChecked(bool(settings.auto_approve))
@@ -540,6 +551,7 @@ class SettingsDialog(QDialog):
         settings.speak_replies = self.speak_check.isChecked()
         settings.mode = str(self.mode_combo.currentData() or "dry-run")
         settings.task_timeout_s = int(self.seconds_spin.value())
+        settings.unlimited_turns = self.unlimited_turns_check.isChecked()
         settings.show_overlay = self.overlay_check.isChecked()
         settings.drive_allowed = self.drive_check.isChecked()
         settings.auto_approve = auto_approve

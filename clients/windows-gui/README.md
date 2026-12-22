@@ -125,7 +125,11 @@ the extra `gui` folder or the patched client/brain files.
    confirmation** switch that skips those cards while it is on; it is off by
    default and is dangerous, because it also approves sends, deletes and closes.
    The popover hides while a task runs so it cannot cover the target app; if it
-   was open when the task started it returns with the result.
+   was open when the task started it returns with the result. Planning turns
+   have **no fixed cap** by default; the longest-a-task limit, the repetition
+   guard, safety checks and **Esc twice** still stop a run. While a task is
+   working, push-to-talk is disabled; with **Live** listening on, saying "stop"
+   or "cancel" stops the current task and other speech waits for the next one.
 
 ### Settings
 
@@ -135,7 +139,7 @@ the extra `gui` folder or the patched client/brain files.
   a key cannot be applied to the wrong provider.
 - **Voice** — talk shortcut, microphone, spoken replies.
 - **Behaviour** — default mode, task time limit, the floating status pill, and
-  the Drive-mode and auto-approve permission switches, plus the full-screen
+  the Drive-mode, auto-approve and no-turn-limit switches, plus the full-screen
   capture display (automatic, or a specific monitor), and the floating-button
   switch.
 - **Privacy** — what each provider receives, and a button to forget accepted

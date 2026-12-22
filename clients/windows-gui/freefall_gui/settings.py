@@ -67,6 +67,7 @@ class Settings:
     microphone: str = ""  # blank = system default; otherwise a sounddevice index or name
     display: int = 0  # 0 = automatic (target window, else the pointer's display)
     task_timeout_s: int = 180
+    unlimited_turns: bool = True
     show_overlay: bool = True
     drive_allowed: bool = False
     auto_approve: bool = False

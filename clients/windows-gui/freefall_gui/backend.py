@@ -228,13 +228,20 @@ class BrainManager(QObject):
             self.token = token
             url = f"ws://127.0.0.1:{port}/v1/session"
             self.url = url
-            env = child_env(
-                {
-                    "FREEFALL_OWNER_TOKEN": token,
-                    "FREEFALL_OWNER_BRAIN": url,
-                    "FREEFALL_PROVIDER": self.settings.spec,
-                }
-            )
+            extra_env = {
+                "FREEFALL_OWNER_TOKEN": token,
+                "FREEFALL_OWNER_BRAIN": url,
+                "FREEFALL_PROVIDER": self.settings.spec,
+            }
+            if self.settings.unlimited_turns:
+                # The brain reads this as its per-run planning budget. A large
+                # budget removes the fixed turn cap while the task time limit,
+                # repetition guard, safety gate and Esc twice still stop a run.
+                extra_env["FREEFALL_MAX_TURNS"] = "1000000"
+            # Keep the brain's own run timeout in step with the app's
+            # "Longest a task may run" setting instead of the brain's 120 s default.
+            extra_env["FREEFALL_MAX_SECONDS"] = str(max(1, int(self.settings.task_timeout_s)))
+            env = child_env(extra_env)
             args = [
                 str(self.install.brain_python),
                 "-I",
