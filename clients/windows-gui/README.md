@@ -119,7 +119,9 @@ the extra `gui` folder or the patched client/brain files.
 5. **Esc twice** stops a running task. The popover's **Stop** button does the
    same (first declining any pending confirmation). When a step needs approval,
    Freefall shows an Allow/Deny card in the popover; if you do nothing it is
-   declined.
+   declined. Settings > Behaviour has an explicit **Auto-approve every safety
+   confirmation** switch that skips those cards while it is on; it is off by
+   default and is dangerous, because it also approves sends, deletes and closes.
 
 ### Settings
 
@@ -129,8 +131,8 @@ the extra `gui` folder or the patched client/brain files.
   a key cannot be applied to the wrong provider.
 - **Voice** — talk shortcut, microphone, spoken replies.
 - **Behaviour** — default mode, task time limit, the floating status pill, and
-  the Drive-mode permission switch, plus the full-screen capture display
-  (automatic, or a specific monitor).
+  the Drive-mode and auto-approve permission switches, plus the full-screen
+  capture display (automatic, or a specific monitor).
 - **Privacy** — what each provider receives, and a button to forget accepted
   recipients. The tray app's own state is in `%USERPROFILE%\.freefall\windows-gui.json`.
 - **About** — brain status, install path and the last brain notes.

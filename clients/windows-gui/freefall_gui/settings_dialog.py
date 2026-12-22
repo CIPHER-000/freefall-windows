@@ -259,10 +259,21 @@ class SettingsDialog(QDialog):
         layout.addWidget(
             _hint(
                 "Background mode works only inside the app selected in the popover. Drive moves "
-                "your real pointer and types real keys; Esc twice stops it. Freefall still asks "
-                "before sending, deleting, paying or entering a password."
+                "your real pointer and types real keys; Esc twice stops it."
             )
         )
+        layout.addWidget(_section("ACTION CONFIRMATIONS"))
+        self.auto_approve_check = QCheckBox(
+            "Auto-approve every safety confirmation (dangerous)"
+        )
+        layout.addWidget(self.auto_approve_check)
+        auto_hint = _hint(
+            "Freefall will send, delete, pay, close and change things without showing the "
+            "Allow/Deny card. Esc twice still stops it. Turn this on only while you can watch; "
+            "some hard safety blocks still apply."
+        )
+        auto_hint.setStyleSheet(f"color: {Palette.amber}; font-size: 9pt;")
+        layout.addWidget(auto_hint)
         layout.addStretch(1)
         return page
 
@@ -354,6 +365,7 @@ class SettingsDialog(QDialog):
         self.seconds_spin.setValue(int(settings.task_timeout_s))
         self.overlay_check.setChecked(settings.show_overlay)
         self.drive_check.setChecked(bool(settings.drive_allowed))
+        self.auto_approve_check.setChecked(bool(settings.auto_approve))
         display_index = self.display_combo.findData(int(settings.display or 0))
         if display_index >= 0:
             self.display_combo.setCurrentIndex(display_index)
@@ -495,6 +507,19 @@ class SettingsDialog(QDialog):
                 )
                 if answer != QMessageBox.StandardButton.Save:
                     return
+        auto_approve = self.auto_approve_check.isChecked()
+        if auto_approve and not self.settings.auto_approve:
+            answer = QMessageBox.question(
+                self,
+                "Auto-approve every action?",
+                "Freefall will send, delete, pay, close and change things without showing "
+                "the Allow/Deny card. Esc twice still stops it, and some hard safety blocks "
+                "still apply.\n\nTurn this on only while you can watch.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         settings = deepcopy(self.settings)
         settings.provider = provider.id
         settings.model = model
@@ -505,6 +530,7 @@ class SettingsDialog(QDialog):
         settings.task_timeout_s = int(self.seconds_spin.value())
         settings.show_overlay = self.overlay_check.isChecked()
         settings.drive_allowed = self.drive_check.isChecked()
+        settings.auto_approve = auto_approve
         settings.display = int(self.display_combo.currentData() or 0)
         if self.out_reset_consent:
             settings.reset_consent()

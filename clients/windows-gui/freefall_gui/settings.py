@@ -69,6 +69,7 @@ class Settings:
     task_timeout_s: int = 180
     show_overlay: bool = True
     drive_allowed: bool = False
+    auto_approve: bool = False
     onboarded: bool = False
     accepted: list[str] = field(default_factory=list)
 

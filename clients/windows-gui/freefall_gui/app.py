@@ -473,8 +473,8 @@ class FreefallController(QObject):
             box.setIcon(QMessageBox.Icon.Question)
             box.setText(
                 "Drive mode moves your real mouse and types real keys on this computer. "
-                "Press Esc twice to stop everything. Freefall still asks before sending, "
-                "deleting, paying or entering a password.\n\nAllow Drive mode?"
+                "Press Esc twice to stop everything. Freefall normally asks before sending, "
+                "deleting, paying or entering a password, unless Auto-approve is on.\n\nAllow Drive mode?"
             )
             box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             box.setDefaultButton(QMessageBox.StandardButton.No)
@@ -983,6 +983,10 @@ class FreefallController(QObject):
         """Show the brain's confirmation inline in the popover, not as a modal."""
         summary = str(payload.get("summary") or "Freefall needs your OK before this step.")
         self._pending_confirm_id = str(payload.get("confirm_id") or "")
+        if self.settings.auto_approve:
+            LOG.info("confirmation auto-approved: %s", short_title(summary, 160))
+            self.answer_confirmation(self._pending_confirm_id, True)
+            return
         self.popover.set_hold_open(True)
         if not self.popover.isVisible():
             self.show_popover()
@@ -1088,11 +1092,12 @@ class FreefallController(QObject):
         if self._live_active:
             QTimer.singleShot(0, self._live_after_task)
         LOG.info(
-            "task finished: ok=%s stopped=%s actions=%s seconds=%.1f",
+            "task finished: ok=%s stopped=%s actions=%s seconds=%.1f error=%s",
             task.success,
             task.stopped,
             task.ok_count,
             task.elapsed,
+            short_title(task.error, 200) or "-",
         )
 
     def _task_failed(self, message: str) -> None:

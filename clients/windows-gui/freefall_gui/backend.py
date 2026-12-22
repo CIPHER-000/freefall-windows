@@ -512,8 +512,16 @@ class TaskRunner(QObject):
                 if any("confirm false:" in line for line in task.lines):
                     task.error = "A confirmation was declined, so the task stopped."
                 else:
+                    brain_errors = [
+                        line[len("log: brain error "):].strip()
+                        for line in task.lines
+                        if line.startswith("log: brain error ")
+                    ]
                     errors = [line for line in reversed(task.lines) if line.startswith("error:")]
-                    task.error = errors[0][7:].strip() if errors else f"the client exited with code {code}"
+                    if brain_errors:
+                        task.error = brain_errors[-1]
+                    else:
+                        task.error = errors[0][7:].strip() if errors else f"the client exited with code {code}"
             self.finished.emit(task)
 
     def _parse(self, task: Task, line: str) -> None:
