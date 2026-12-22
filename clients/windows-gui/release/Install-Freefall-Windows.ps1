@@ -108,6 +108,10 @@ try {
 
   Write-Host "Stopping any running Freefall tray app..."
   Get-Process -Name Freefall -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  $stopDeadline = [DateTime]::UtcNow.AddSeconds(10)
+  while ((Get-Process -Name Freefall -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $stopDeadline) {
+    Start-Sleep -Milliseconds 200
+  }
 
   Write-Host "Installing the patched Windows client..."
   $clientBackup = Join-Path $installRoot "bin\freefall-windows.msi-original.exe"
@@ -129,9 +133,28 @@ try {
   Write-Host "Installing the Freefall tray app..."
   $guiDir = Join-Path $installRoot "gui"
   if (Test-Path -LiteralPath $guiDir) {
-    Remove-Item -LiteralPath $guiDir -Recurse -Force
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+      try {
+        Remove-Item -LiteralPath $guiDir -Recurse -Force -ErrorAction Stop
+        break
+      } catch {
+        if ($attempt -eq 19) { throw }
+        Start-Sleep -Milliseconds 400
+      }
+    }
   }
-  Copy-Item -LiteralPath $guiDist -Destination $guiDir -Recurse -Force
+  for ($attempt = 0; $attempt -lt 5; $attempt++) {
+    try {
+      Copy-Item -LiteralPath $guiDist -Destination $guiDir -Recurse -Force -ErrorAction Stop
+      break
+    } catch {
+      if ($attempt -eq 4) { throw }
+      Start-Sleep -Milliseconds 600
+      if (Test-Path -LiteralPath $guiDir) {
+        Remove-Item -LiteralPath $guiDir -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
   $guiExe = Join-Path $guiDir "Freefall.exe"
 
   Write-Host "Creating shortcuts..."

@@ -12,7 +12,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from typing import Any
 
-from PySide6.QtCore import QObject, QRect, QTimer, Signal
+from PySide6.QtCore import QObject, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -462,17 +462,32 @@ class FreefallController(QObject):
         if mode not in {item[0] for item in MODES}:
             return False
         if mode == "drive" and not self.settings.drive_allowed:
+            was_visible = self.popover.isVisible()
             self.popover.set_modal_open(True)
-            answer = QMessageBox.question(
-                self.popover if self.popover.isVisible() else None,
-                "Allow Drive mode?",
+            if was_visible:
+                self.popover.hide()
+            previous_dialog = self._dialog_open
+            self._dialog_open = True
+            box = QMessageBox(None)
+            box.setWindowTitle("Allow Drive mode?")
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText(
                 "Drive mode moves your real mouse and types real keys on this computer. "
                 "Press Esc twice to stop everything. Freefall still asks before sending, "
-                "deleting, paying or entering a password.\n\nAllow Drive mode?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
+                "deleting, paying or entering a password.\n\nAllow Drive mode?"
             )
+            box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            box.setDefaultButton(QMessageBox.StandardButton.No)
+            box.setWindowModality(Qt.WindowModality.ApplicationModal)
+            box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+            self._center(box)
+            QTimer.singleShot(0, box.raise_)
+            QTimer.singleShot(0, box.activateWindow)
+            answer = box.exec()
+            self._dialog_open = previous_dialog
             self.popover.set_modal_open(False)
+            if was_visible:
+                QTimer.singleShot(150, self.show_popover)
             if answer != QMessageBox.StandardButton.Yes:
                 return False
             self.settings.drive_allowed = True
