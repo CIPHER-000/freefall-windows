@@ -26,8 +26,11 @@ Freefall is a voice and screen agent for Mac, Windows and Linux (Windows and Lin
 
 Version 0.3.0 (17 Dec 2026) ships for Mac, Windows and Linux. Mac: macOS 14 or later on Apple silicon; Intel Macs are not supported ([see below](#intel-mac)). Windows and Linux are in preview: a Windows MSI (not signed yet) and a Linux AppImage are on the [releases page](https://github.com/walidboulanouar/freefall/releases/latest).
 
+**Windows desktop app in this fork.** The upstream Windows release is a terminal preview: it does not ship a desktop/tray executable. This fork adds one under [`clients/windows-gui`](clients/windows-gui/README.md): a native tray and popover, onboarding and settings, Dry-run/Background/Drive/Guide, push-to-talk and always-on **Live listening**, on-screen annotations with a pointer companion, multi-monitor capture selection and inline Allow/Deny confirmations. It reuses the installed Windows brain and a patched Windows client. See its README for building, installing and the remaining Windows differences.
+
 <p>
   <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-macOS.dmg"><img src="https://img.shields.io/badge/Download-Freefall%20for%20macOS-black?style=for-the-badge&logo=apple" alt="Download Freefall for macOS (DMG)"></a>
+  <a href="https://github.com/CIPHER-000/freefall/releases/latest/download/Freefall-Windows-Setup.zip"><img src="https://img.shields.io/badge/Download-Freefall%20for%20Windows-0078D4?style=for-the-badge&logo=windows" alt="Download Freefall for Windows"></a>
 </p>
 
 <p align="center">

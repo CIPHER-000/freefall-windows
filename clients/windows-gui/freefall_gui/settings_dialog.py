@@ -1,0 +1,563 @@
+"""Settings for models, voice, behaviour and privacy."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import __version__
+from .settings import (
+    MODES,
+    PROVIDERS,
+    VOICE_ASR_ENV,
+    Settings,
+    provider_for,
+)
+from .theme import Palette, ui_font
+from .voice import input_devices, parse_hotkey
+from .winenv import displays, read_user_env
+
+if TYPE_CHECKING:
+    from .app import FreefallController
+
+
+def _label(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setStyleSheet(f"color: {Palette.ink2}; font-size: 9pt;")
+    return label
+
+
+def _section(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("Section")
+    return label
+
+
+def _hint(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setWordWrap(True)
+    label.setObjectName("Hint")
+    return label
+
+
+class SettingsDialog(QDialog):
+    def __init__(
+        self,
+        settings: Settings,
+        controller: "FreefallController | None" = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.controller = controller
+        self.base = deepcopy(settings)
+        self.settings = deepcopy(settings)
+        self.out_settings = deepcopy(settings)
+        self.out_key: str | None = None
+        self.out_remove_key = False
+        self.out_reset_consent = False
+        self._remove_key = False
+        self._provider_changed_by_user = False
+        self.setWindowTitle("Freefall Settings")
+        self.setModal(True)
+        self.resize(790, 590)
+        self.setMinimumSize(760, 560)
+        self._build()
+        self._load()
+
+    # ------------------------------------------------------------------- build
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+
+        self.sidebar = QListWidget()
+        self.sidebar.setFixedWidth(168)
+        self.sidebar.setStyleSheet(
+            f"QListWidget {{ background: {Palette.sunken}; border: none; padding: 18px 10px; }}"
+            f"QListWidget::item {{ padding: 9px 11px; border-radius: 8px; color: {Palette.ink2}; }}"
+            f"QListWidget::item:selected {{ background: {Palette.white}; color: {Palette.ink}; font-weight: 600; }}"
+        )
+        self.sidebar.setFont(ui_font(10.0))
+        self.sidebar.addItems(["Models", "Voice", "Behaviour", "Privacy", "About"])
+        self.sidebar.currentRowChanged.connect(self._page_changed)
+        body.addWidget(self.sidebar)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(26, 22, 26, 14)
+        right.setSpacing(12)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._models_page())
+        self.stack.addWidget(self._voice_page())
+        self.stack.addWidget(self._behaviour_page())
+        self.stack.addWidget(self._privacy_page())
+        self.stack.addWidget(self._about_page())
+        right.addWidget(self.stack, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("Save")
+        save.setObjectName("Primary")
+        save.setDefault(True)
+        save.clicked.connect(self._save)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        right.addLayout(buttons)
+        body.addLayout(right, 1)
+        root.addLayout(body)
+
+    def _page(self) -> tuple[QWidget, QVBoxLayout]:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(9)
+        return page, layout
+
+    def _page_title(self, layout: QVBoxLayout, title: str, subtitle: str) -> None:
+        label = QLabel(title)
+        label.setObjectName("Title")
+        layout.addWidget(label)
+        sub = QLabel(subtitle)
+        sub.setWordWrap(True)
+        sub.setObjectName("Subtitle")
+        layout.addWidget(sub)
+
+    def _models_page(self) -> QWidget:
+        page, layout = self._page()
+        self._page_title(layout, "Models", "Choose the model that plans and acts for you.")
+        layout.addWidget(_section("PLANNER"))
+        self.provider_combo = QComboBox()
+        for provider in PROVIDERS:
+            self.provider_combo.addItem(provider.label, provider.id)
+        self.provider_combo.currentIndexChanged.connect(self._provider_changed)
+        layout.addWidget(_label("Provider"))
+        layout.addWidget(self.provider_combo)
+        layout.addWidget(_label("Model"))
+        self.model_edit = QLineEdit()
+        self.model_edit.setPlaceholderText("For example deepseek-flash")
+        layout.addWidget(self.model_edit)
+        layout.addWidget(_section("API KEY"))
+        self.key_label = _label("Key")
+        layout.addWidget(self.key_label)
+        key_row = QHBoxLayout()
+        key_row.setSpacing(8)
+        self.key_edit = QLineEdit()
+        self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key_edit.textChanged.connect(self._key_typed)
+        key_row.addWidget(self.key_edit, 1)
+        self.forget_button = QPushButton("Forget")
+        self.forget_button.setToolTip("Remove the saved key when you click Save.")
+        self.forget_button.clicked.connect(self._forget_key)
+        key_row.addWidget(self.forget_button)
+        layout.addLayout(key_row)
+        self.key_status = QLabel()
+        self.key_status.setWordWrap(True)
+        self.key_status.setStyleSheet(f"color: {Palette.ink2}; font-size: 9pt;")
+        layout.addWidget(self.key_status)
+        layout.addWidget(
+            _hint(
+                "Keys are saved in your Windows user environment variables (for example "
+                "DEEPSEEK_API_KEY) and handed only to the Freefall brain on this PC. They are "
+                "never shown again or written to the app's settings file."
+            )
+        )
+        layout.addStretch(1)
+        return page
+
+    def _voice_page(self) -> QWidget:
+        page, layout = self._page()
+        self._page_title(layout, "Voice", "Hold one shortcut to talk from any app.")
+        layout.addWidget(_section("PUSH TO TALK"))
+        self.hotkey_edit = QLineEdit()
+        self.hotkey_edit.setPlaceholderText("ctrl+space")
+        layout.addWidget(_label("Talk shortcut"))
+        layout.addWidget(self.hotkey_edit)
+        layout.addWidget(_hint("Hold every key in the shortcut while you speak, then let go. Use ctrl+space, ctrl+shift+space, alt+space, and so on."))
+        layout.addWidget(_section("MICROPHONE"))
+        self.mic_combo = QComboBox()
+        self.mic_combo.addItem("System default", "")
+        for device in input_devices():
+            suffix = " · default" if device["default"] else ""
+            label = f"{device['name']}{suffix}"
+            self.mic_combo.addItem(label, str(device["index"]))
+        layout.addWidget(self.mic_combo)
+        self.speak_check = QCheckBox("Speak replies aloud")
+        layout.addWidget(self.speak_check)
+        layout.addWidget(
+            _hint(
+                "Voice input is transcribed by DeepSeek's speech-to-text using DEEPSEEK_API_KEY. "
+                "Audio leaves this PC while you hold the talk shortcut or while Live listening is "
+                "on. Live keeps the microphone open, pauses while replies are spoken, and sends each "
+                "utterance to DeepSeek. Replies are written in the popover; speaking them is optional."
+            )
+        )
+        if not read_user_env(VOICE_ASR_ENV):
+            warn = QLabel("Voice is off until a DeepSeek key is saved in Models.")
+            warn.setStyleSheet(f"color: {Palette.amber}; font-size: 9pt;")
+            warn.setWordWrap(True)
+            layout.addWidget(warn)
+        layout.addStretch(1)
+        return page
+
+    def _behaviour_page(self) -> QWidget:
+        page, layout = self._page()
+        self._page_title(layout, "Behaviour", "What Freefall may do by default, and how long it may try.")
+        layout.addWidget(_section("DEFAULT MODE"))
+        self.mode_combo = QComboBox()
+        for mode, label, _help in MODES:
+            self.mode_combo.addItem(label, mode)
+        self.mode_combo.currentIndexChanged.connect(self._mode_hint)
+        layout.addWidget(self.mode_combo)
+        self.mode_hint = _hint("")
+        layout.addWidget(self.mode_hint)
+        layout.addWidget(_section("FULL-SCREEN CAPTURE"))
+        self.display_combo = QComboBox()
+        self.display_combo.addItem("Automatic — the target window, otherwise the pointer's display", 0)
+        for row in displays():
+            self.display_combo.addItem(str(row["label"]), int(row["id"]))
+        layout.addWidget(self.display_combo)
+        layout.addWidget(
+            _hint(
+                "Dry-run, Guide and Drive use the whole display. Automatic follows the app you "
+                "name, or the display where the pointer is when you invoke Freefall. Background "
+                "mode captures only its target app."
+            )
+        )
+        layout.addWidget(_section("LIMITS"))
+        self.seconds_spin = QSpinBox()
+        self.seconds_spin.setRange(10, 900)
+        self.seconds_spin.setSingleStep(10)
+        self.seconds_spin.setSuffix(" seconds")
+        layout.addWidget(_label("Longest a task may run"))
+        layout.addWidget(self.seconds_spin)
+        self.overlay_check = QCheckBox("Show the floating status pill while Freefall works")
+        layout.addWidget(self.overlay_check)
+        self.drive_check = QCheckBox("Allow Drive mode (uses your real mouse and keyboard)")
+        layout.addWidget(self.drive_check)
+        layout.addWidget(
+            _hint(
+                "Background mode works only inside the app selected in the popover. Drive moves "
+                "your real pointer and types real keys; Esc twice stops it. Freefall still asks "
+                "before sending, deleting, paying or entering a password."
+            )
+        )
+        layout.addStretch(1)
+        return page
+
+    def _privacy_page(self) -> QWidget:
+        page, layout = self._page()
+        self._page_title(layout, "Privacy", "What leaves this PC, and to whom.")
+        self.privacy_text = QLabel()
+        self.privacy_text.setWordWrap(True)
+        self.privacy_text.setStyleSheet(f"color: {Palette.ink2}; font-size: 9.5pt;")
+        layout.addWidget(self.privacy_text)
+        layout.addWidget(_section("ACCEPTED RECIPIENTS"))
+        self.consent_list = QLabel()
+        self.consent_list.setWordWrap(True)
+        self.consent_list.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.consent_list)
+        forget = QPushButton("Forget accepted recipients")
+        forget.clicked.connect(self._forget_consent)
+        layout.addWidget(forget, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(
+            _hint(
+                "Freefall has no telemetry. The planner you pick receives the screen and text; "
+                "when its key is available it also performs the safety check, otherwise the "
+                "offline checker runs on this PC. DeepSeek speech-to-text receives voice while you "
+                "hold the talk shortcut or while Live listening is on."
+            )
+        )
+        layout.addStretch(1)
+        return page
+
+    def _about_page(self) -> QWidget:
+        page, layout = self._page()
+        self._page_title(layout, "About Freefall", "The tray companion for Windows.")
+        rows = [
+            ("Tray app", f"{__version__} (Windows GUI preview)"),
+        ]
+        if self.controller is not None:
+            rows.extend(
+                [
+                    ("Brain", self.controller.brain_state_label()),
+                    ("Planner", self.base.spec),
+                    ("Install", str(self.controller.install.root) if self.controller.install else "not found"),
+                ]
+            )
+        form = QFormLayout()
+        form.setHorizontalSpacing(18)
+        form.setVerticalSpacing(8)
+        for key, value in rows:
+            name = QLabel(key)
+            name.setStyleSheet(f"color: {Palette.ink3}; font-size: 9pt;")
+            val = QLabel(value)
+            val.setWordWrap(True)
+            val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            form.addRow(name, val)
+        layout.addLayout(form)
+        if self.controller is not None:
+            layout.addWidget(_section("BRAIN LOG"))
+            log = QPlainTextEdit()
+            log.setReadOnly(True)
+            log.setMaximumHeight(150)
+            log.setStyleSheet(f"background: {Palette.sunken}; color: {Palette.ink2}; border: none; border-radius: 9px;")
+            log.setPlainText("\n".join(self.controller.brain_notes()) or "No notes from the brain yet.")
+            layout.addWidget(log)
+            buttons = QHBoxLayout()
+            retry = QPushButton("Restart brain")
+            retry.clicked.connect(self._restart_brain)
+            buttons.addWidget(retry)
+            buttons.addStretch(1)
+            layout.addLayout(buttons)
+        layout.addStretch(1)
+        return page
+
+    # -------------------------------------------------------------------- state
+    def _load(self) -> None:
+        settings = self.settings
+        index = self.provider_combo.findData(settings.provider)
+        if index >= 0:
+            self.provider_combo.setCurrentIndex(index)
+        self.model_edit.setText(settings.model_label)
+        self._update_provider_view(initial=True)
+        self.hotkey_edit.setText(settings.hotkey)
+        mic_index = self.mic_combo.findData(str(settings.microphone or ""))
+        if mic_index >= 0:
+            self.mic_combo.setCurrentIndex(mic_index)
+        self.speak_check.setChecked(settings.speak_replies)
+        mode_index = self.mode_combo.findData(settings.mode)
+        if mode_index >= 0:
+            self.mode_combo.setCurrentIndex(mode_index)
+        self._mode_hint()
+        self.seconds_spin.setValue(int(settings.task_timeout_s))
+        self.overlay_check.setChecked(settings.show_overlay)
+        self.drive_check.setChecked(bool(settings.drive_allowed))
+        display_index = self.display_combo.findData(int(settings.display or 0))
+        if display_index >= 0:
+            self.display_combo.setCurrentIndex(display_index)
+        self._update_privacy_view()
+
+    def _provider_changed(self, _index: int) -> None:
+        if self._load_done:
+            self._provider_changed_by_user = True
+            provider = provider_for(str(self.provider_combo.currentData() or ""))
+            self.model_edit.setText(provider.default_model)
+            self._remove_key = False
+            self.key_edit.blockSignals(True)
+            self.key_edit.clear()
+            self.key_edit.blockSignals(False)
+            self._update_privacy_view()
+        self._update_provider_view()
+
+    @property
+    def _load_done(self) -> bool:
+        return hasattr(self, "_loaded") and self._loaded
+
+    def _update_provider_view(self, initial: bool = False) -> None:
+        provider_id = str(self.provider_combo.currentData() or "deepseek")
+        provider = provider_for(provider_id)
+        if not initial:
+            self._loaded = True
+        if provider.local:
+            self.key_label.setText("Key")
+            self.key_edit.setEnabled(False)
+            self.key_edit.setPlaceholderText("No key needed for a local model")
+            self.forget_button.setVisible(False)
+            self.key_status.setText("Local model — no API key needed. Make sure Ollama is running.")
+        else:
+            self.key_edit.setEnabled(True)
+            self.key_label.setText(f"API key ({provider.env_var})")
+            self.key_edit.setPlaceholderText(
+                "A key is saved — type to replace it" if self._key_present(provider.env_var) else "Paste your API key"
+            )
+            self.forget_button.setVisible(self._key_present(provider.env_var) and not self._remove_key)
+            self._refresh_key_status()
+        self._loaded = True
+
+    def _key_present(self, env: str) -> bool:
+        return bool(read_user_env(env))
+
+    def _refresh_key_status(self) -> None:
+        provider = provider_for(str(self.provider_combo.currentData() or ""))
+        if provider.local:
+            return
+        typed = self.key_edit.text().strip()
+        if self._remove_key and not typed:
+            self.key_status.setText("The saved key will be removed when you click Save.")
+        elif typed:
+            status = "This key will be saved when you click Save."
+            if self._key_present(provider.env_var):
+                status += f" It replaces the one already saved in {provider.env_var}."
+            self.key_status.setText(status)
+        elif self._key_present(provider.env_var):
+            self.key_status.setText(f"A key is saved in {provider.env_var}. You can leave this blank to keep it.")
+        else:
+            self.key_status.setText(f"No key is saved in {provider.env_var}. Tasks using this model will fail until you add one.")
+
+    def _key_typed(self, _text: str) -> None:
+        if self.key_edit.text().strip():
+            self._remove_key = False
+        self._refresh_key_status()
+
+    def _forget_key(self) -> None:
+        provider = provider_for(str(self.provider_combo.currentData() or ""))
+        if provider.local:
+            return
+        self._remove_key = True
+        self.key_edit.clear()
+        self._update_provider_view()
+
+    def _mode_hint(self, _index: int = 0) -> None:
+        mode = str(self.mode_combo.currentData() or "")
+        help_text = next((help_ for name, _label, help_ in MODES if name == mode), "")
+        self.mode_hint.setText(help_text)
+
+    def _forget_consent(self) -> None:
+        self.out_reset_consent = True
+        self.consent_list.setText("Accepted recipients will be forgotten when you click Save.")
+
+    def _restart_brain(self) -> None:
+        if self.controller is not None:
+            self.controller.retry_brain()
+            QMessageBox.information(self, "Freefall", "The brain is restarting. Watch its status in the tray popover.")
+
+    def _page_changed(self, row: int) -> None:
+        if row >= 0:
+            self.stack.setCurrentIndex(row)
+
+    def _update_privacy_view(self) -> None:
+        provider = provider_for(str(self.provider_combo.currentData() or "deepseek"))
+        if provider.local:
+            planner = "your local Ollama model (nothing leaves this PC for planning)"
+        else:
+            planner = provider.label
+        voice = "DeepSeek (speech-to-text, only while you hold the talk shortcut)"
+        self.privacy_text.setText(
+            f"While a task runs, Freefall sends your screen, the text of the app in use, and your "
+            f"request to {planner}. Voice recordings go to {voice} when you use them. The safety "
+            f"check uses the same provider when its key is available, otherwise the offline checker "
+            f"on this PC. There is no telemetry."
+        )
+        accepted = [item for item in self.settings.accepted if isinstance(item, str)]
+        if self.out_reset_consent:
+            return
+        if accepted:
+            self.consent_list.setText("\n".join(f"• {item}" for item in accepted))
+        else:
+            self.consent_list.setText("Nothing accepted yet. Freefall asks before the first real task.")
+
+    # --------------------------------------------------------------------- save
+    def _save(self) -> None:
+        provider = provider_for(str(self.provider_combo.currentData() or "deepseek"))
+        model = self.model_edit.text().strip() or provider.default_model
+        if not model:
+            QMessageBox.warning(self, "Freefall", "Pick a model name first.")
+            return
+        hotkey_text = self.hotkey_edit.text().strip().lower()
+        try:
+            parse_hotkey(hotkey_text)
+        except ValueError as exc:
+            self.sidebar.setCurrentRow(1)
+            QMessageBox.warning(self, "Freefall", f"That talk shortcut is not valid: {exc}")
+            return
+        typed_key = self.key_edit.text().strip()
+        if not provider.local:
+            has_key = bool(read_user_env(provider.env_var))
+            if not typed_key and not has_key and not self._remove_key:
+                answer = QMessageBox.question(
+                    self,
+                    "No API key",
+                    f"{provider.label} needs {provider.env_var}. Save anyway? Tasks using it will fail until you add a key.",
+                    QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                if answer != QMessageBox.StandardButton.Save:
+                    return
+        settings = deepcopy(self.settings)
+        settings.provider = provider.id
+        settings.model = model
+        settings.hotkey = hotkey_text
+        settings.microphone = str(self.mic_combo.currentData() or "")
+        settings.speak_replies = self.speak_check.isChecked()
+        settings.mode = str(self.mode_combo.currentData() or "dry-run")
+        settings.task_timeout_s = int(self.seconds_spin.value())
+        settings.show_overlay = self.overlay_check.isChecked()
+        settings.drive_allowed = self.drive_check.isChecked()
+        settings.display = int(self.display_combo.currentData() or 0)
+        if self.out_reset_consent:
+            settings.reset_consent()
+        self.out_settings = settings
+        if provider.local:
+            self.out_key = None
+            self.out_remove_key = False
+        else:
+            self.out_key = typed_key or None
+            self.out_remove_key = bool(self._remove_key and not typed_key)
+        self.accept()
+
+
+class ConsentDialog(QDialog):
+    """The one-screen disclosure before a real task sends anything."""
+
+    def __init__(self, services: list[str], mode_text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Share with Freefall?")
+        self.setModal(True)
+        self.setMinimumWidth(480)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 18)
+        layout.setSpacing(12)
+        title = QLabel("Share this screen with Freefall?")
+        title.setObjectName("Title")
+        layout.addWidget(title)
+        text = QLabel(
+            f"{mode_text} While this runs, Freefall sends your screen, the text of the app in use "
+            f"and your request to:"
+        )
+        text.setWordWrap(True)
+        text.setStyleSheet(f"color: {Palette.ink2};")
+        layout.addWidget(text)
+        for service in services:
+            row = QLabel(f"•  {service}")
+            row.setWordWrap(True)
+            row.setStyleSheet(f"background: {Palette.sunken}; border-radius: 9px; padding: 9px 11px;")
+            layout.addWidget(row)
+        note = QLabel(
+            "Freefall sends nothing before you accept. Esc twice stops a task, and closing the "
+            "tray app stops its brain. Your answer is remembered for these recipients."
+        )
+        note.setWordWrap(True)
+        note.setObjectName("Hint")
+        layout.addWidget(note)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Not now")
+        cancel.clicked.connect(self.reject)
+        accept = QPushButton("Share and continue")
+        accept.setObjectName("Primary")
+        accept.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(accept)
+        layout.addLayout(buttons)

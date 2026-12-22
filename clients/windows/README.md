@@ -6,7 +6,8 @@ WebSocket like the macOS app does.
 
 ```
 freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-                 [--mode dry-run|background|guide] [--private APP] [--seconds N]
+                 [--mode dry-run|background|guide|drive] [--private APP] [--display N]
+                 [--draw] [--seconds N] [--drive-consent] [--confirm-ui]
 freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
@@ -67,11 +68,14 @@ has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
 terminal running `freefall-windows`. The client says so before the first frame.
 
-Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
-`clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
-any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
-a real desktop yet.
+Drive mode uses the real mouse and keyboard, so the headless CLI refuses it
+unless it is given `--drive-consent`. The tray app shows a consent dialog and
+adds the flag after the user agrees. Without a UI, every confirmation request
+is denied; with `--confirm-ui` the client prints a `confirm-request {...}` line
+and waits for a `yes`/`no` line on stdin (the tray app shows an inline Allow/Deny
+card this way). Drive and the confirmation flow are still preview quality:
+the fake-backend tests cover them on every OS, and the tray app's fixture test
+exercises them on a real Windows desktop.
 
 The session sends `platform: "windows"` in `session.create`, so the brain plans
 ctrl shortcuts (`cmd` is the Windows key there), the safety gate confirms
@@ -79,11 +83,18 @@ Shift+Delete and checks other combos for risk, and typed text goes through
 the Windows shell deny rules.
 
 Coordinates: the client is per-monitor DPI aware (v2), so global points are
-physical pixels and every display reports scale 1. Full-screen capture uses
-the primary monitor (display 1). At startup, `--private APP` picks the monitor
-showing the largest part of the app's topmost visible window. It stays on
-that monitor for the session. If you move the app to another monitor, start
-a new session there.
+physical pixels and every display reports scale 1. Full-screen capture defaults
+to the primary monitor (display 1); `--display N` picks another display from
+`session.create.displays`. The tray app chooses the target window's display,
+the display under the pointer, or a fixed display from Settings > Behaviour.
+At startup, `--private APP` picks the monitor showing the largest part of the
+app's topmost visible window. It stays on that monitor for the session. If you
+move the app to another monitor, start a new session there.
+
+`--draw` advertises the `draw` capability and prints one `draw: {...}` JSON
+line for each overlay event: `line` (a draw command), `ink` (an `ink.draw`
+frame) and `pointer` (the action target for the companion). The tray app paints
+these; a terminal run without a reader just acknowledges the drawing commands.
 
 ## Tests
 
@@ -100,7 +111,7 @@ field, a Password field holding a known secret, a button), binds to the
 fixture in Private mode, types into the field and presses the button through
 UI Automation, and checks that the fixture saw the press, the secret never
 appeared in any tree, every read and frame was the fixture's, a full-screen
-frame is a JPEG of the primary display, and the hooks turn the user's Esc
+frame is a JPEG of the selected display (primary by default), and the hooks turn the user's Esc
 twice into a stop while ignoring the agent's own tagged Esc.
 
 ## Windows CI coverage

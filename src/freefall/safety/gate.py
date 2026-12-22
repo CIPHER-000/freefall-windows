@@ -1709,7 +1709,11 @@ TEXT_VERBS = {"type", "el_type"}
 # fake a text role. AXTextArea is left out (documents, terminals, code
 # editors), and so is AXComboBox (a select-style combo box picks an option,
 # such as Delete, from one typed letter).
-FAST_INPUT_ROLES = {"AXTextField", "AXSearchField"}
+# "field" is what the Windows and Linux clients report for a text input
+# (UIA EDIT -> "field"); it is the same ordinary, non-secure input as
+# AXTextField on macOS. Secure fields and sensitive names are still refused
+# by fast_field/fast_name_ok below.
+FAST_INPUT_ROLES = {"AXTextField", "AXSearchField", "field"}
 FAST_VERBS = {"el_press", "el_type"}
 # A fast line goes to the client with `ax_only`: if the field refuses AX
 # focus, the client refuses the line with this error instead of clicking or
@@ -2081,7 +2085,18 @@ class SafetyGate:
             return False
         if not element_name(el) or element_dialog(el):
             return False  # unnamed, or in a dialog: the screen decides
-        names = element_names(el)
+        # Win32/UIA often gives a field a bare numeric automation id ("1"),
+        # which is not a human name and must not turn every type into a
+        # decider call. Opaque ids with letters ("send-box", "password")
+        # stay in the check.
+        names = [
+            v.strip()
+            for k in ("title", "label", "placeholder", "help")
+            if isinstance(v := el.get(k), str) and v.strip()
+        ]
+        identifier = el.get("id")
+        if isinstance(identifier, str) and identifier.strip() and not identifier.strip().isdigit():
+            names.append(identifier.strip())
         return bool(names) and all(fast_name_ok(n) for n in names)
 
     def fast_allow(self, cmd: Command, held: Iterable[str] = ()) -> str | None:

@@ -15,11 +15,9 @@
 //! `type hello` arrive like that and must mean here what the brain checked.
 //! Element lines always arrive in the form above.
 //!
-//! TODO(draw): drawing on screen (box, circle, arrow, step, label, card, pen,
-//! marker, erase, clear, answer; `x-draw` in protocol/freefall-protocol.v1.json
-//! and docs/draw.md) is not implemented on Windows and Linux yet. These clients
-//! do not send the `draw` capability, so the brain sends them only `point` and
-//! the v1 ink lines; an overlay per display, the checks and `draw.event` come later.
+//! Draw/point lines are not input: the Windows tray app's client with `--draw`
+//! forwards them to the overlay, while the shared parser keeps treating unknown
+//! verbs as input commands. Linux does not send the `draw` capability yet.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -95,6 +93,59 @@ pub enum Line {
 pub const MAX_TYPE_CHARS: usize = 2_000;
 pub const MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_OPEN_CHARS: usize = 200;
+
+/// Verbs that draw on the client overlay instead of posting input. The brain
+/// sends the rich ones only to clients that advertise `draw`; the v1 ink lines
+/// are the older subset. `point` is a draw line only when it names a place or
+/// an element; `point "instruction"` is the pointer-lane request (no input).
+const DRAW_VERBS: [&str; 24] = [
+    "box",
+    "highlight",
+    "circle",
+    "ellipse",
+    "line",
+    "arrow",
+    "stroke",
+    "step",
+    "label",
+    "card",
+    "text",
+    "pen",
+    "marker",
+    "erase",
+    "answer",
+    "clear",
+    "rect",
+    "rectangle",
+    "oval",
+    "polyline",
+    "highlighter",
+    "badge",
+    "eraser",
+    "callout",
+];
+
+/// The draw verb of `line`, when it is a drawing/point command for the overlay.
+pub fn draw_verb(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let (verb, rest) = match trimmed.find(char::is_whitespace) {
+        Some(i) => (&trimmed[..i], &trimmed[i..]),
+        None => (trimmed, ""),
+    };
+    let verb = verb.to_ascii_lowercase();
+    let known = DRAW_VERBS.contains(&verb.as_str()) || verb == "point";
+    if !known {
+        return None;
+    }
+    if verb == "point" {
+        let place = rest.trim_start();
+        let first = place.chars().next()?;
+        if first != '#' && !first.is_ascii_digit() && first != '-' && first != '+' && first != '.' {
+            return None;
+        }
+    }
+    Some(verb)
+}
 
 impl Line {
     pub fn is_element(&self) -> bool {
@@ -366,6 +417,17 @@ fn element(verb: &str, right: bool, rest: &str) -> Result<Line, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draw_lines_are_not_input_and_pointer_requests_are_not_points() {
+        assert_eq!(draw_verb("arrow 1 2 3 4").as_deref(), Some("arrow"));
+        assert_eq!(draw_verb("box #12 \"target\"").as_deref(), Some("box"));
+        assert_eq!(draw_verb("point 10 20 \"here\"").as_deref(), Some("point"));
+        assert_eq!(draw_verb("point #3 \"here\"").as_deref(), Some("point"));
+        assert_eq!(draw_verb("point \"Click the Apply button\""), None);
+        assert_eq!(draw_verb("click 1 2"), None);
+        assert_eq!(draw_verb("answer \"the answer\"").as_deref(), Some("answer"));
+    }
 
     #[test]
     fn parses_the_demo_script_and_elements() {

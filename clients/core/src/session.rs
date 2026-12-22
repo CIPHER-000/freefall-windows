@@ -6,6 +6,8 @@
 //! client without UI, Esc twice stops everything.
 
 use std::collections::VecDeque;
+use std::io::Write;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -29,6 +31,9 @@ pub struct ClientConfig {
     pub scope: CaptureScope,
     pub drive_consent: bool,
     pub confirm: ConfirmPolicy,
+    /// Advertise the `draw` capability and forward overlay events instead of
+    /// executing drawing lines as input. Used by the tray app's overlay.
+    pub draw: bool,
     /// `platform` in session.create (macos, windows, linux): the brain plans
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
@@ -46,6 +51,7 @@ impl ClientConfig {
             scope: CaptureScope::FullScreen { display: 1 },
             drive_consent: false,
             confirm: ConfirmPolicy::Deny,
+            draw: false,
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
         }
@@ -151,6 +157,10 @@ pub struct Client<T: Transport> {
     pub results: Vec<CommandResult>,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
     refusals: Vec<InputRefusal>,
+    /// Lines from the confirmation UI when ConfirmPolicy::Ask is used.
+    confirm_input: Option<Receiver<String>>,
+    /// Overlay events for the tray app: {"kind":"line"|"ink"|"pointer", ...}.
+    draw_events: Vec<Value>,
 }
 
 impl<T: Transport> Client<T> {
@@ -180,7 +190,65 @@ impl<T: Transport> Client<T> {
             labels: Vec::new(),
             results: Vec::new(),
             refusals: Vec::new(),
+            confirm_input: None,
+            draw_events: Vec::new(),
         }
+    }
+
+    /// Take the overlay events produced since the last call (draw commands,
+    /// ink.draw frames, and the pointer targets of acting commands).
+    pub fn take_draw_events(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.draw_events)
+    }
+
+    /// Give the client a stream of yes/no answers for ConfirmPolicy::Ask.
+    pub fn set_confirm_input(&mut self, input: Receiver<String>) {
+        self.confirm_input = Some(input);
+    }
+
+    /// Print a confirmation request as one JSON line and wait for the UI's
+    /// yes/no answer line, for at most the brain's countdown. This blocks the
+    /// session pump on purpose: the brain is waiting for this reply before it
+    /// sends anything else, and the GUI can still Stop the task by denying.
+    fn ask_confirm(&mut self, r: &ConfirmRequest) -> bool {
+        let prompt = json!({
+            "confirm_id": r.confirm_id,
+            "summary": r.summary,
+            "countdown_s": r.countdown_s,
+        });
+        println!("confirm-request {prompt}");
+        let _ = std::io::stdout().flush();
+        let rx = self.confirm_input.take();
+        let Some(rx) = rx else {
+            return false;
+        };
+        let seconds = if r.countdown_s.is_finite() {
+            r.countdown_s.clamp(0.0, 300.0)
+        } else {
+            60.0
+        };
+        let deadline = Instant::now() + Duration::from_secs_f64(seconds);
+        let mut approved = false;
+        loop {
+            if self.stopped {
+                break;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            match rx.recv_timeout((deadline - now).min(Duration::from_millis(200))) {
+                Ok(line) => {
+                    let answer = line.trim().to_ascii_lowercase();
+                    approved = matches!(answer.as_str(), "y" | "yes" | "allow");
+                    break;
+                }
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        self.confirm_input = Some(rx);
+        approved
     }
 
     pub fn now(&self) -> f64 {
@@ -214,6 +282,9 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        if self.cfg.draw {
+            capabilities.push("draw".to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -427,7 +498,11 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
-                let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
+                let approved = match self.cfg.confirm {
+                    ConfirmPolicy::Approve => !self.stopped,
+                    ConfirmPolicy::Deny => false,
+                    ConfirmPolicy::Ask => self.ask_confirm(r),
+                };
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
                 self.send(
                     ev::CONFIRM_REPLY,
@@ -459,6 +534,17 @@ impl<T: Transport> Client<T> {
                         frame,
                     },
                 )?;
+            }
+            BrainEvent::InkDraw(ink) => {
+                let mut event = serde_json::to_value(ink).unwrap_or(Value::Null);
+                if let Value::Object(ref mut object) = event {
+                    object.insert("kind".into(), json!("ink"));
+                    object.insert("display".into(), json!(self.scope_display()));
+                    if let Some((_, mapping)) = self.frames.back() {
+                        object.insert("mapping".into(), Self::mapping_value(mapping));
+                    }
+                }
+                self.draw_events.push(event);
             }
             BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
         }
@@ -520,9 +606,86 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    fn scope_display(&self) -> u32 {
+        match &self.cfg.scope {
+            CaptureScope::FullScreen { display } | CaptureScope::Private { display, .. } => *display,
+        }
+    }
+
+    fn mapping_value(mapping: &Mapping) -> Value {
+        json!({ "region": mapping.region, "frame": mapping.frame })
+    }
+
+    fn push_pointer(&mut self, x: f64, y: f64, label: &str) {
+        self.draw_events.push(json!({
+            "kind": "pointer",
+            "point": [x, y],
+            "label": label,
+            "display": self.scope_display(),
+        }));
+    }
+
+    fn push_pointer_frame(&mut self, mapping: &Mapping, px: i64, py: i64, label: &str) -> Result<(), String> {
+        let (x, y) = mapping.to_global(px, py)?;
+        self.push_pointer(x, y, label);
+        Ok(())
+    }
+
+    /// Forward a draw/point line to the overlay instead of treating it as
+    /// input. The tray app parses the line and maps frame pixels to its screen.
+    fn forward_draw(&mut self, c: &WireCommand, verb: &str) -> Result<Value, String> {
+        let seq = c.frame_seq.or(c.seq);
+        let mapping = seq.and_then(|s| self.frames.iter().find(|(f, _)| *f == s).map(|(_, m)| *m));
+        if mapping.is_none() && !matches!(verb, "clear" | "erase" | "answer") {
+            return Err("no_frame_mapping".into());
+        }
+        let mut elements: Option<Vec<Value>> = None;
+        if let Some(reference) = &c.element {
+            let (_, table) = self
+                .tables
+                .iter()
+                .find(|(id, _)| *id == reference.table)
+                .ok_or("stale_target")?;
+            elements = Some(
+                table
+                    .iter()
+                    .filter_map(|e| {
+                        Some(json!({
+                            "n": e.n?,
+                            "x": e.x,
+                            "y": e.y,
+                            "w": e.w,
+                            "h": e.h,
+                        }))
+                    })
+                    .collect(),
+            );
+        }
+        let mut event = json!({
+            "kind": "line",
+            "verb": verb,
+            "line": c.line,
+            "cmd_id": c.cmd_id,
+            "display": self.scope_display(),
+        });
+        if let Some(m) = mapping {
+            event["mapping"] = Self::mapping_value(&m);
+        }
+        if let Some(els) = elements {
+            event["elements"] = Value::Array(els);
+        }
+        self.draw_events.push(event);
+        Ok(json!({ "via": "overlay" }))
+    }
+
     fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
+        }
+        if self.cfg.draw
+            && let Some(verb) = lines::draw_verb(&c.line)
+        {
+            return self.forward_draw(c, &verb);
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
         if !line.posts_input() {
@@ -551,6 +714,12 @@ impl<T: Transport> Client<T> {
             .find(|(s, _)| *s == seq)
             .map(|(_, m)| *m)
             .ok_or("no_frame_mapping")?;
+        if self.cfg.draw
+            && let Some((px, py)) = line.point()
+            && let Ok((gx, gy)) = mapping.to_global(px, py)
+        {
+            self.push_pointer(gx, gy, "");
+        }
         let events = plan::plan(&line, &mapping)?;
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
@@ -702,6 +871,9 @@ impl<T: Transport> Client<T> {
                 "background_focus: focusing would steal the foreground in Background mode; use coordinates or Drive mode"
                     .into(),
             );
+        }
+        if self.cfg.draw {
+            let _ = self.push_pointer_frame(&m, el.x + el.w / 2, el.y + el.h / 2, "");
         }
         let read_back = json!({ "role": current.role, "title": current.title, "label": current.label });
         if self.cfg.mode == Mode::DryRun {

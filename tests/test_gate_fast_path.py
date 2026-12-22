@@ -59,6 +59,38 @@ def test_focus_and_one_line_into_a_named_field_skip_the_decider(line):
     assert v.backend == "fast path" and v.reason.startswith("fast path: ")
 
 
+@pytest.mark.parametrize("line", ["press #1", 'type #1 "Jev"'])
+def test_windows_and_linux_field_role_takes_the_same_safe_fast_path(line):
+    field = el(1, "field", "Name")
+    v, d = asyncio.run(assess(line, field))
+    assert v.action == "allow" and v.fast and risk_calls(d) == 0
+
+
+@pytest.mark.parametrize("id_value", ["1", "1001", ""])
+def test_a_numeric_automation_id_does_not_block_a_safe_named_windows_field(id_value):
+    field = el(1, "field", "Name", id=id_value)
+    v, d = asyncio.run(assess('type #1 "Alice"', field))
+    assert v.action == "allow" and v.fast and risk_calls(d) == 0
+
+
+def test_a_named_windows_field_with_a_risky_id_still_asks_the_decider():
+    v, d = asyncio.run(assess('type #1 "x"', el(1, "field", "Search", id="send-box")))
+    assert not v.fast and risk_calls(d) == 1
+
+
+def test_a_secure_or_sensitive_windows_field_still_asks_the_decider():
+    for field in (
+        el(1, "field", "Password"),
+        el(1, "field", "Name", dialog="Rename the file"),
+    ):
+        for line in ("press #1", 'type #1 "x"'):
+            out = element_verdict(field, line)
+            if out is None:
+                continue
+            v, calls = out
+            assert not v.fast and calls == 1, (field, line)
+
+
 @pytest.mark.parametrize("line", ["click 40 18", "double 40 18", 'type "Jev"'])
 def test_pixel_commands_never_take_the_fast_path(line):
     # Even on a text field: a click can hit an unnamed button inside the
