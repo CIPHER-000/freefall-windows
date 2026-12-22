@@ -3,6 +3,8 @@
 Native Android phone client for the Freefall Windows tray app. It sends text
 tasks or recorded speech to the PC, can send a correction while a task is
 running, shows the current PC state and recent history, and can stop the task.
+It can also leave a floating hold-to-talk parachute button over other apps, so
+you can talk to the PC without opening the full app.
 
 The client is a thin remote. Freefall's screen capture, model planning and
 mouse/keyboard control stay on the PC. The phone only talks to the PC app's
@@ -36,7 +38,7 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 Install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.1.0.apk
+adb install -r -g Freefall-Remote-Android-0.2.0.apk
 ```
 
 `-g` grants the microphone permission at install time.
@@ -71,6 +73,25 @@ adb install -r -g Freefall-Remote-Android-0.1.0.apk
 5. Type a task or hold **Hold to talk**. While a task is running, sending a
    task from the phone is treated as a correction: the PC stops that run and
    re-plans from the current screen.
+
+## Floating talk button
+
+1. Press **Show floating talk button** in the app.
+2. Grant **Display over other apps** and the microphone/notification permissions
+   when Android asks.
+3. The blue Freefall parachute stays above other apps. Drag it to move it.
+   **Hold** to record (it turns red), release to send the audio to the PC.
+
+The button runs in a foreground service with a low-priority notification. Use
+**Hide** in that notification or **Hide floating talk button** in the app to
+remove it. Android may display a microphone privacy indicator while the button
+is enabled; Freefall only records while the button is held. On Xiaomi/MIUI,
+autostart may also be needed if the manufacturer kills the service after the
+screen sleeps.
+
+Required permissions: microphone, notifications, and display over other apps.
+The app requests these the first time you enable the floating button. The app
+keeps the same pairing token when upgraded over an older version.
 
 ## Security
 

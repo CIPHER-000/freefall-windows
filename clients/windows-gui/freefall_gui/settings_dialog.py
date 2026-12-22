@@ -271,6 +271,18 @@ class SettingsDialog(QDialog):
                 "limit is reached. Safety checks still apply."
             )
         )
+        layout.addWidget(_section("SPEED"))
+        self.fast_mode_check = QCheckBox(
+            "Fast mode: local safety checks and lighter screen frames"
+        )
+        layout.addWidget(self.fast_mode_check)
+        layout.addWidget(
+            _hint(
+                "Skip the extra hosted safety-model call on each action and send smaller, "
+                "fresher frames. This is faster but relies on Freefall's local safety rules "
+                "for doubtful actions; turn it off for the strict hosted checks."
+            )
+        )
         self.overlay_check = QCheckBox("Show the floating status pill while Freefall works")
         layout.addWidget(self.overlay_check)
         self.drive_check = QCheckBox("Allow Drive mode (uses your real mouse and keyboard)")
@@ -419,6 +431,7 @@ class SettingsDialog(QDialog):
         self._mode_hint()
         self.seconds_spin.setValue(int(settings.task_timeout_s))
         self.unlimited_turns_check.setChecked(bool(settings.unlimited_turns))
+        self.fast_mode_check.setChecked(bool(settings.fast_mode))
         self.overlay_check.setChecked(settings.show_overlay)
         self.drive_check.setChecked(bool(settings.drive_allowed))
         self.auto_approve_check.setChecked(bool(settings.auto_approve))
@@ -594,6 +607,7 @@ class SettingsDialog(QDialog):
         settings.mode = str(self.mode_combo.currentData() or "dry-run")
         settings.task_timeout_s = int(self.seconds_spin.value())
         settings.unlimited_turns = self.unlimited_turns_check.isChecked()
+        settings.fast_mode = self.fast_mode_check.isChecked()
         settings.show_overlay = self.overlay_check.isChecked()
         settings.drive_allowed = self.drive_check.isChecked()
         settings.auto_approve = auto_approve

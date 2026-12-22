@@ -117,22 +117,65 @@ def test_streaming_and_audio(monkeypatch):
     asyncio.run(run())
 
 
-def test_nack_stops_pending_and_requires_fresh_frame():
+def test_user_input_nack_interrupts_instead_of_stopping(monkeypatch):
+    ready = asyncio.Event()
+
+    class Planner(FakeProvider):
+        async def stream(self, *a, **kw):
+            yield "click 4 6\n"
+            await ready.wait()
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+
     async def run():
         async with client() as (ws, s):
             await send(ws, "input.text.append", text="test")
-            await until(ws, "computer.commands")
-            await send(ws, "computer.input.nack", scope="user-input", cmd_ids=[])
-            await until(ws, "computer.label.updated", label="Paused")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(ws, "computer.input.nack", scope="user-input", cmd_ids=[c["cmd_id"]])
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=c["cmd_id"], at=1, ok=False, error="bad_command: interrupted by the user")],
+            )
+            await asyncio.sleep(0.1)
+            assert not s.stopping
+            assert s.planning is not None and s.planning.interrupted.is_set()
+            assert s.job is not None and not s.job.done()
+
+            # Esc twice is still an explicit stop.
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[])
             await until(ws, "task.updated", state="stopped")
-            assert not s.pending and s.job.done()
-            await send(ws, "input.text.append", text="retry")
-            await until(ws, "computer.label.updated", label="Thinking")
-            # The ring stamps frames with SessionClock.now(), which on Windows
-            # only ticks every ~15.6 ms: wait one tick so this frame is newer.
-            await asyncio.sleep(0.02)
-            await ws.send(frame(18))
-            assert (await until(ws, "computer.commands"))["cmds"][0]["seq"] == 18
+            assert s.job.done()
+
+    asyncio.run(run())
+
+
+def test_typing_user_interrupt_does_not_stop(monkeypatch):
+    ready = asyncio.Event()
+
+    class Planner(FakeProvider):
+        async def stream(self, *a, **kw):
+            yield 'type "hello"\n'
+            await ready.wait()
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+
+    async def run():
+        async with client() as (ws, s):
+            await send(ws, "input.text.append", text="test")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=c["cmd_id"], at=1, ok=False, error="interrupted: user input while typing")],
+            )
+            await asyncio.sleep(0.1)
+            assert not s.stopping
+            assert s.planning is not None and s.planning.interrupted.is_set()
+            assert s.job is not None and not s.job.done()
+
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[])
+            await until(ws, "task.updated", state="stopped")
 
     asyncio.run(run())
 

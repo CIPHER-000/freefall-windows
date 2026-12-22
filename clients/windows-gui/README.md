@@ -15,6 +15,12 @@ parts Mac users get from the menu-bar app:
 - a **target-app picker** for Background mode (or "last active app");
 - **hold-to-talk** (`Ctrl+Space` by default) with DeepSeek speech-to-text,
   microphone selection and optional spoken replies;
+- **fast mode** by default: local safety checks, no extra hosted decision call
+  per action, and smaller/fresher screen frames;
+- **user takeover that resumes**: touching the mouse or keyboard while a task
+  runs pauses it and re-plans; only **Esc twice** or Stop ends the task;
+- **phone floating talk button**: the Android client can keep a draggable
+  Freefall button over other apps; hold it to talk without opening the app;
 - **Live listening**: an always-on microphone mode that detects speech locally,
   transcribes with DeepSeek, and sends requests without holding a key. It pauses
   while replies are spoken and queues the next request while a task is running;
@@ -77,13 +83,14 @@ selected monitor; both are included in this build.
 
 For end users, download the Windows release ZIP from the repository's releases
 page and run `Setup.cmd`. The bundle contains the official Freefall Windows MSI,
-the tray app, the patched client and the brain fast-path fix. It installs the
+the tray app, the patched client, the brain fast-path fix and the Windows
+user-takeover patch. It installs the
 core if needed, puts the tray app under `C:\Program Files\Freefall\gui`, points
 the Start menu and desktop shortcuts at it, and starts Freefall.
 
 From this source folder, run the developer installer from an elevated
 PowerShell. This replaces the installed client with the patched one, applies the
-Windows fast-path fix to the installed Python brain, copies the tray app to
+Windows fast-path fix and takeover patch to the installed Python brain, copies the tray app to
 `<Program Files>\Freefall\gui`, and points the Start menu's **Freefall**
 shortcut at the tray app. A **Freefall (terminal preview)** shortcut is kept for
 the original command-line flow.
@@ -136,6 +143,11 @@ the extra `gui` folder or the patched client/brain files.
    With **Live** listening on, "stop" or "cancel" stops the task and other
    speech waits for the next one.
 
+If you touch the mouse or keyboard while a task is working, Windows reports a
+takeover. The current action is released and the planner re-checks the screen;
+the task does not end. If you are still busy, it waits briefly and tries again.
+**Esc twice** (or **Stop**) is the explicit stop.
+
 ### Settings
 
 - **Models** — provider, model, and API key. Keys are saved as Windows user
@@ -143,10 +155,11 @@ the extra `gui` folder or the patched client/brain files.
   to the app's JSON settings file. Switching providers clears the key field, so
   a key cannot be applied to the wrong provider.
 - **Voice** — talk shortcut, microphone, spoken replies.
-- **Behaviour** — default mode, task time limit, the floating status pill, and
-  the Drive-mode, auto-approve and no-turn-limit switches, plus the full-screen
-  capture display (automatic, or a specific monitor), and the floating-button
-  switch and phone-access controls.
+- **Behaviour** — default mode, task time limit, the floating status pill,
+  fast mode (local safety checks and lighter frames), and the Drive-mode,
+  auto-approve and no-turn-limit switches, plus the full-screen capture display
+  (automatic, or a specific monitor), and the floating-button switch and
+  phone-access controls.
 - **Privacy** — what each provider receives, and a button to forget accepted
   recipients. The tray app's own state is in `%USERPROFILE%\.freefall\windows-gui.json`.
 - **About** — brain status, install path and the last brain notes.
@@ -155,8 +168,8 @@ the extra `gui` folder or the patched client/brain files.
 
 The native Android client is in [`clients/android-remote`](../android-remote/README.md).
 It can send text or spoken tasks, send a correction while a task is running,
-show recent history, and stop the task. Screen capture and computer control
-remain on the PC.
+show recent history, stop the task, and keep a **floating hold-to-talk button**
+over other apps. Screen capture and computer control remain on the PC.
 
 The complete setup, controls, security notes and troubleshooting guide is
 [`docs/phone-remote.md`](../../docs/phone-remote.md).
@@ -179,11 +192,13 @@ invalidates all paired phones. Do not forward the server port to the internet.
 The phone's requests require the token returned by pairing; the HTTP server is
 rate-limited on wrong pairing codes.
 
-The **safety check** uses the planner's provider through Freefall's structured
+With **fast mode** off, the **safety check** uses the planner's provider through Freefall's structured
 decision API whenever the planner has a working key. That provider already
 receives the screen for planning, so no new company gets it. With a local
 planner or no key, the offline heuristic is used instead. The offline heuristic
-is also the floor for any structured answer it cannot parse.
+is also the floor for any structured answer it cannot parse. **Fast mode** on
+uses that local heuristic for every action instead, skipping the extra model
+call; turn it off when you want the strict hosted safety check.
 
 ### What this adds to the stock Windows core
 
@@ -195,6 +210,9 @@ is also the floor for any structured answer it cannot parse.
   the same one-line fast path as macOS fields, and bare numeric UIA automation
   ids do not block it. Sensitive field names, dialogs and secure fields are
   still not fast-pathed.
+- `src/freefall/server/session.py` and `dispatch.py`: Windows mouse/keyboard
+  takeover (including a stopped typing line) interrupts the planner and
+  re-plans; it no longer marks the task stopped. Esc twice still stops.
 
 ### Known limits
 

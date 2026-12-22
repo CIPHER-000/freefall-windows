@@ -373,6 +373,10 @@ class Session:
         self._history = []  # (brain clock, mode, request, result, from_user)
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
+        # Windows clients send computer.input.nack when the user takes over.
+        # That is a pause/re-plan, not a stop; track when the user was last
+        # active so the brain waits briefly for them to finish before retrying.
+        self.last_user_input_t = 0.0
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
         self.guard_stopped = False
@@ -843,9 +847,22 @@ class Session:
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
-                await self.stop()
                 if d.get("scope") == "escape":
+                    await self.stop()
                     await self.live_stop()  # Esc twice ends the live session too
+                elif self.transcription and not self.transcription.done():
+                    # A spoken correction is being prepared while a task runs.
+                    # Stop the old task so transcription can finish and become
+                    # the next request, as the voice path expects.
+                    await self.stop()
+                else:
+                    # A single Esc or ordinary mouse/keyboard takeover: release
+                    # the input and let the planner re-check the screen. Do not
+                    # mark the task stopped.
+                    self.last_user_input_t = time.monotonic()
+                    b = self.planning
+                    if b is not None:
+                        b.interrupt("user input")
             case "routines.set":
                 if "routines" not in self.capabilities:
                     raise ValueError("routines unavailable")
@@ -1030,6 +1047,7 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
             ),
         )
+        b.user_idle = lambda: time.monotonic() - self.last_user_input_t
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
         if planning and self.draw_notes:

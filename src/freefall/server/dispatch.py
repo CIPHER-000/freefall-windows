@@ -3,6 +3,7 @@
 import base64
 import math
 import os
+import time
 import uuid
 from contextlib import suppress
 from io import BytesIO
@@ -549,6 +550,24 @@ class SessionBrain(Brain):
             # decides what happens next.
             return
         error = timing.extra.get("error")
+        # Windows stops a typed line as soon as the user touches the keyboard
+        # or mouse. That is a takeover: re-plan, do not trip the kill switch.
+        if isinstance(error, str) and error.startswith("interrupted: user input"):
+            self._done_summary = None
+            self._refused_turn = True
+            self.interrupt("user input")
+            s = self.executor.s
+            s.last_user_input_t = time.monotonic()
+            return
+        # The Windows client reports user takeover as a NACKed command. The
+        # session marks the running planner interrupted so it can re-plan; this
+        # expected error must not trip the "command failed" kill switch.
+        if (
+            self.interrupted.is_set()
+            and isinstance(error, str)
+            and error.startswith("bad_command: interrupted by the user")
+        ):
+            return
         if error and (cmd.verb in draw.ALL_DRAW_VERBS or cmd.verb in READS_ITS_FRAME):
             # A drawing the client could not show (over a password field, too
             # many on screen, drawing paused), or an inspect the client failed:

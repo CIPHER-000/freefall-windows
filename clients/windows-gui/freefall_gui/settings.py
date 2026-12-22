@@ -75,6 +75,7 @@ class Settings:
     display: int = 0  # 0 = automatic (target window, else the pointer's display)
     task_timeout_s: int = 180
     unlimited_turns: bool = True
+    fast_mode: bool = True
     show_overlay: bool = True
     drive_allowed: bool = False
     auto_approve: bool = False
@@ -118,7 +119,7 @@ class Settings:
         safety check there adds no new recipient. Without a key (or with a
         local planner) the offline heuristic is used instead.
         """
-        return not self.info.local and self.provider_key_present()
+        return not self.fast_mode and not self.info.local and self.provider_key_present()
 
     @property
     def decider_spec(self) -> str:

@@ -3,6 +3,7 @@ package com.freefall.remote;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -11,10 +12,12 @@ import android.graphics.Typeface;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -47,6 +50,8 @@ import java.util.concurrent.Executors;
  */
 public class MainActivity extends Activity {
     private static final int REQ_AUDIO = 77;
+    private static final int REQ_NOTIFICATIONS = 78;
+    private static final int REQ_OVERLAY = 79;
     private static final String PREFS = "freefall_remote";
     private static final String KEY_URL = "base_url";
     private static final String KEY_TOKEN = "token";
@@ -65,6 +70,7 @@ public class MainActivity extends Activity {
     private Button sendButton;
     private Button talkButton;
     private Button stopButton;
+    private Button floatingButton;
 
     private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -73,6 +79,7 @@ public class MainActivity extends Activity {
 
     private volatile String baseUrl = "";
     private volatile String token = "";
+    private boolean floatingWanted;
     private volatile boolean destroyed = false;
     private volatile boolean recording = false;
     private volatile boolean busy = false;
@@ -120,12 +127,18 @@ public class MainActivity extends Activity {
         baseUrl = prefs.getString(KEY_URL, "");
         token = prefs.getString(KEY_TOKEN, "");
         buildUi();
+        updateFloatingButton();
         if (!baseUrl.isEmpty()) urlInput.setText(baseUrl);
         if (!token.isEmpty()) {
             setStatus("Connecting...");
             startPolling();
         } else {
             setStatus("Not paired. Enter the PC address and pairing code from Settings > Behaviour > Phone access.");
+        }
+        if (prefs.getBoolean("floating_enabled", false)
+                && Settings.canDrawOverlays(this)
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startFloatingService();
         }
     }
 
@@ -148,11 +161,19 @@ public class MainActivity extends Activity {
         statusText = text("Starting...", 14, COLOR_BLUE, true);
         addWithTop(root, statusText, 16);
 
+        root.addView(section("FLOATING TALK BUTTON"));
+        floatingButton = button("Show floating talk button", COLOR_BLUE, Color.WHITE);
+        addWithTop(root, floatingButton, 4);
+        floatingButton.setOnClickListener(v -> toggleFloating());
+        addWithTop(root, hint(
+                "Keep the Freefall parachute over other apps. Hold it to talk, release to send; "
+                        + "it never opens the full panel. Drag it to move it."), 6);
+
         root.addView(section("PC CONNECTION"));
         urlInput = field("https://your-pc.your-tailnet.ts.net", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         urlInput.setSingleLine(true);
         root.addView(urlInput);
-        addWithTop(root, hint("Use the Tailscale Serve HTTPS address shown on the PC. A private Tailscale IP or VPN URL also works."), 6);
+        addWithTop(root, hint("Use the HTTPS Tailscale Serve address, or the direct Tailscale address printed by the PC's Phone access helper."), 6);
 
         codeInput = field("Pairing code", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         codeInput.setSingleLine(true);
@@ -282,6 +303,75 @@ public class MainActivity extends Activity {
 
     private void setStatus(String message) {
         if (statusText != null) statusText.setText(message);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateFloatingButton();
+    }
+
+    private void updateFloatingButton() {
+        if (floatingButton != null) {
+            floatingButton.setText(FloatingService.running
+                    ? "Hide floating talk button"
+                    : "Show floating talk button");
+        }
+    }
+
+    private void toggleFloating() {
+        if (FloatingService.running) {
+            prefs.edit().putBoolean("floating_enabled", false).apply();
+            stopService(new Intent(this, FloatingService.class));
+            handler.postDelayed(this::updateFloatingButton, 250);
+            return;
+        }
+        prefs.edit().putBoolean("floating_enabled", true).apply();
+        floatingWanted = true;
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow Freefall to display over other apps.", Toast.LENGTH_LONG).show();
+            startActivityForResult(
+                    new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())),
+                    REQ_OVERLAY);
+            return;
+        }
+        ensureFloatingPermissions();
+    }
+
+    private void ensureFloatingPermissions() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+        }
+        startFloatingService();
+    }
+
+    private void startFloatingService() {
+        if (!Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean("floating_enabled", false).apply();
+            floatingWanted = false;
+            setStatus("Allow Freefall to display over other apps first.");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(new Intent(this, FloatingService.class));
+            } else {
+                startService(new Intent(this, FloatingService.class));
+            }
+        } catch (Exception exc) {
+            setStatus("Could not start floating button: " + exc.getMessage());
+        }
+        floatingWanted = false;
+        handler.postDelayed(this::updateFloatingButton, 350);
     }
 
     private void scheduleNextPoll() {
@@ -628,6 +718,28 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_AUDIO) {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             setStatus(granted ? "Microphone allowed. Hold to talk." : "Microphone permission is needed for voice.");
+            if (floatingWanted) {
+                if (granted) {
+                    ensureFloatingPermissions();
+                } else {
+                    floatingWanted = false;
+                    prefs.edit().putBoolean("floating_enabled", false).apply();
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_OVERLAY && floatingWanted) {
+            if (Settings.canDrawOverlays(this)) {
+                ensureFloatingPermissions();
+            } else {
+                floatingWanted = false;
+                prefs.edit().putBoolean("floating_enabled", false).apply();
+                setStatus("Allow Freefall to display over other apps first.");
+            }
         }
     }
 

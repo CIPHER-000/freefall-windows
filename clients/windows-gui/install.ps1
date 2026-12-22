@@ -76,6 +76,11 @@ if (-not (Test-Path -LiteralPath $gateBackup)) { Copy-Item -LiteralPath $gateTar
 Copy-Item -LiteralPath $gateSource -Destination $gateTarget -Force
 Get-ChildItem -LiteralPath (Split-Path $gateTarget) -Filter "gate*.pyc" -ErrorAction SilentlyContinue | Remove-Item -Force
 
+Write-Host "2b/4 Windows user-takeover fix in the brain"
+$serverTarget = Join-Path $installRoot "brain\python\Lib\site-packages\freefall\server"
+& (Join-Path $installRoot "brain\python\python.exe") -I (Join-Path $repo "clients\windows-gui\brain_nack_patch.py") $serverTarget
+if ($LASTEXITCODE -ne 0) { throw "The Windows brain takeover patch failed." }
+
 Write-Host "3/4 tray app"
 $guiDir = Join-Path $installRoot "gui"
 if (Test-Path -LiteralPath $guiDir) { Remove-Item -LiteralPath $guiDir -Recurse -Force }

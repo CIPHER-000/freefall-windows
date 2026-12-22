@@ -15,7 +15,7 @@ Android phone was typed into Notepad on the PC by Freefall.
 
 ## What you need
 
-- Freefall for Windows 0.4.0.0 or newer.
+- Freefall for Windows 0.5.0.0 or newer.
 - Android 8.0 or newer for the phone app.
 - Tailscale installed and signed in on the PC and the phone, using the same
   tailnet account.
@@ -75,7 +75,7 @@ Download the APK from the
 install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.1.0.apk
+adb install -r -g Freefall-Remote-Android-0.2.0.apk
 ```
 
 `-g` grants the microphone permission at install time. On the phone, allow
@@ -94,7 +94,31 @@ Build from source is documented in
 The phone stores the long-lived token. If you press **Reset pairing** on the PC,
 the code and token change and every paired phone must pair again.
 
-## 4. Control Freefall from the phone
+## 4. Keep the floating talk button on screen
+
+The phone app can leave a small Freefall parachute button over other apps, like
+the PC launcher. You do not have to open the full remote to talk.
+
+1. In the phone app, press **Show floating talk button**.
+2. Allow **Display over other apps** when Android opens that setting.
+3. Allow the microphone if asked. The button also uses a low-priority
+   notification, so allow notifications for Freefall.
+
+The button sits on top of the home screen and other apps. **Drag** it to move
+it; the position is remembered. **Hold** it to record, then release to send the
+audio to the PC. Release too early and it asks you to hold and speak. The
+button turns red while it is recording. The PC transcribes the speech and
+sends it as a task, or as a correction while a task is running.
+
+The notification action **Hide** or the app's **Hide floating talk button**
+control removes it. If the app was left with the button enabled, opening the app
+again restores it once the permissions are present.
+
+Android may show a microphone privacy indicator while the floating button is
+available. Freefall only captures audio while you hold the button; the rest of
+the time the button is idle.
+
+## 5. Control Freefall from the phone
 
 | Control | What it does |
 |---|---|
@@ -102,6 +126,7 @@ the code and token change and every paired phone must pair again.
 | **Hold to talk** | Records 16 kHz mono audio. Release to send it to the PC for DeepSeek speech-to-text, then the transcript becomes the task or correction. |
 | While a task is running, **Send task** highlights **Send correction** | Stops the current run and re-plans from the current screen using the original task plus your correction. |
 | **Stop task** | Stops the running task. |
+| **Show/Hide floating talk button** | Leaves the hold-to-talk parachute icon over other apps, or removes it. |
 | **Recent** | Shows status and the last few tasks with DONE / FAILED / STOPPED, error text and duration. |
 | **Ready / Working** | Polls the PC every 1.5 seconds; “Ready” means the PC brain is up. |
 
@@ -128,11 +153,18 @@ screen capture and the mouse/keyboard work.
   access. After repeated wrong attempts pairing is locked briefly.
 - **Voice failed** — check the microphone permission and confirm the PC has a
   `DEEPSEEK_API_KEY` saved. A very short recording is rejected.
+- **Floating button does not appear** — allow **Display over other apps** for
+  Freefall Remote in Android settings, and allow notifications for the
+  foreground-service notification. On Xiaomi/MIUI, also allow autostart if the
+  button disappears after the phone sleeps.
 - **URL stopped working after a reinstall/network change** — re-run
   `enable-tailnet-access.ps1`, or use the HTTPS Tailscale Serve address.
 - **Pairing expired** — the PC pairing was reset; pair again with the new code.
 
 ## Release history
 
+- **0.5.0.0 / Android 0.2.0** — floating hold-to-talk button over other apps,
+  draggable position, foreground-service notification, phone pairing preserved
+  across upgrades.
 - **0.4.0.0** — paired phone server, native Android client, pairing reset,
   authenticated status/text/voice/correction/stop API, Tailscale instructions.

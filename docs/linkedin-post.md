@@ -11,16 +11,19 @@ The part I care about: I can now be away from my desk, send a task from my phone
 What went into this build:
 
 - Native Android APK — no browser wrapper.
+- Floating hold-to-talk button over other Android apps; the remote never has to open.
 - Pairing code + token authentication; the server listens only on localhost.
 - Tailscale for encrypted access from anywhere, with no router port forwarding.
 - Windows tray app with Drive/Background/Guide modes, voice, auto-approve opt-in, a floating launcher, a popover that hides while a task runs, and clear stop reasons.
 - Removed the fixed planning-turn cap; safety and time guards remain.
 - Phone controls for text tasks, hold-to-talk, corrections while a task is running, stop, status, and recent history.
+- Touch the PC's mouse or keyboard and the task pauses/re-plans instead of ending; Esc twice or Stop is the explicit stop.
+- Fast mode: local safety checks and lighter screen frames for lower action latency.
 
 Demo attached: a task typed on my Android phone being executed in Notepad on my PC. It is a real-time excerpt from the session.
 
 Install: Freefall for Windows and the Android APK are in the release:
-https://github.com/CIPHER-000/freefall/releases/tag/windows-v0.4.0.0
+https://github.com/CIPHER-000/freefall/releases/tag/windows-v0.5.0.0
 
 Setup and controls:
 https://github.com/CIPHER-000/freefall/blob/main/docs/phone-remote.md

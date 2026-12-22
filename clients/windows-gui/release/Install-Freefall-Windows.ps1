@@ -58,6 +58,7 @@ try {
   $guiDist = Join-Path $bundle "gui"
   $clientSource = Join-Path $bundle "client\freefall-windows.exe"
   $gateSource = Join-Path $bundle "gate\gate.py"
+  $nackPatchSource = Join-Path $bundle "brain_nack_patch.py"
   $coreMsi = Join-Path $bundle "core\Freefall-windows-x64.msi"
   $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
   $installRoot = Join-Path $programFiles "Freefall"
@@ -70,9 +71,12 @@ try {
   if (-not (Test-Path -LiteralPath $clientSource)) {
     throw "The release bundle is incomplete: client\freefall-windows.exe is missing."
   }
-  if (-not (Test-Path -LiteralPath $gateSource)) {
-    throw "The release bundle is incomplete: gate\gate.py is missing."
-  }
+if (-not (Test-Path -LiteralPath $gateSource)) {
+  throw "The release bundle is incomplete: gate\gate.py is missing."
+}
+if (-not (Test-Path -LiteralPath $nackPatchSource)) {
+  throw "The release bundle is incomplete: brain_nack_patch.py is missing."
+}
 
   Write-Host "Freefall for Windows setup"
   Write-Host "=========================="
@@ -129,6 +133,12 @@ try {
   Copy-Item -LiteralPath $gateSource -Destination $gateTarget -Force
   Get-ChildItem -LiteralPath (Split-Path $gateTarget) -Filter "gate*.pyc" -ErrorAction SilentlyContinue |
     Remove-Item -Force
+  Write-Host "Applying the Windows user-takeover fix to the brain..."
+  $serverTarget = Join-Path $installRoot "brain\python\Lib\site-packages\freefall\server"
+  & $brainPython -I $nackPatchSource $serverTarget
+  if ($LASTEXITCODE -ne 0) {
+    throw "The Windows brain takeover patch failed."
+  }
 
   Write-Host "Installing the Freefall tray app..."
   $guiDir = Join-Path $installRoot "gui"

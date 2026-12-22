@@ -45,6 +45,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $releaseRoot "client") | Ou
 Copy-Item -LiteralPath $ClientExe -Destination (Join-Path $releaseRoot "client\freefall-windows.exe")
 New-Item -ItemType Directory -Force -Path (Join-Path $releaseRoot "gate") | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "src\freefall\safety\gate.py") -Destination (Join-Path $releaseRoot "gate\gate.py")
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "brain_nack_patch.py") -Destination (Join-Path $releaseRoot "brain_nack_patch.py")
 New-Item -ItemType Directory -Force -Path (Join-Path $releaseRoot "core") | Out-Null
 Copy-Item -LiteralPath $CoreMsi -Destination (Join-Path $releaseRoot "core\Freefall-windows-x64.msi")
 
