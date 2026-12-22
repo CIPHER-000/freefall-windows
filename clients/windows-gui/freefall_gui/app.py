@@ -101,6 +101,8 @@ class FreefallController(QObject):
         self._transcribing = False
         self._voice_mode: str | None = None
         self._voice_target: str | None = None
+        self._voice_redirect: tuple[str, str, str | None] | None = None
+        self._redirect_pending: tuple[str, str, str | None] | None = None
         self._hotkey_error = ""
         self._brain_note = ""
         self._startup_done = False
@@ -619,10 +621,22 @@ class FreefallController(QObject):
         LOG.warning("hotkey: %s", message)
 
     def start_listening(self, *, source: str = "click") -> None:
-        if self._dialog_open or self._quitting or self._voice_active or self._transcribing or self._live_active:
+        if (
+            self._dialog_open
+            or self._quitting
+            or self._voice_active
+            or self._transcribing
+            or self._live_active
+            or self._pending_confirm_id
+        ):
             return
+        self._voice_redirect = None
         if self.task_busy:
-            return
+            task = self.tasks.task if self.tasks is not None else None
+            if task is not None:
+                self._voice_redirect = (task.text, task.mode, task.target)
+            else:
+                self._voice_redirect = ("", self.settings.mode, None)
         key = read_user_env("DEEPSEEK_API_KEY")
         if not key:
             self._voice_problem(
@@ -658,6 +672,7 @@ class FreefallController(QObject):
             self._voice_problem(f"The microphone stopped unexpectedly: {exc}", action="dismiss")
             return
         if seconds < 0.2 or not pcm:
+            self._voice_redirect = None
             if self.settings.show_overlay:
                 self.overlay.finish("That was too short", success=False, hold_ms=1800)
             self._restore_ready_status()
@@ -675,6 +690,28 @@ class FreefallController(QObject):
     def _transcription_done(self, text: str) -> None:
         self._transcribing = False
         self._restore_ready_status()
+        redirect = self._voice_redirect
+        self._voice_redirect = None
+        if redirect is not None:
+            original, mode, target = redirect
+            if self._is_stop_phrase(text):
+                if self.task_busy:
+                    self.stop_task()
+                return
+            if not self.task_busy:
+                self._notify(
+                    "Freefall",
+                    "The task finished before your correction arrived; it was not applied.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                )
+                return
+            prompt = self._redirect_prompt(original, text)
+            self._redirect_pending = (prompt, mode, target)
+            if self.settings.show_overlay:
+                self.overlay.show_status("Redirecting...", accent=Palette.amber, hold_ms=0)
+            LOG.info("voice redirect: %s", short_title(text, 160))
+            self.stop_task()
+            return
         self.popover.ask_input.setText(text)
         submitted = self.submit_text(text, mode=self._voice_mode, target=self._voice_target)
         if submitted:
@@ -684,11 +721,13 @@ class FreefallController(QObject):
 
     def _transcription_failed(self, message: str) -> None:
         self._transcribing = False
+        self._voice_redirect = None
         self._voice_problem(message, action="dismiss", show=False)
 
     def _voice_problem(self, message: str, *, action: str, show: bool) -> None:
         self._voice_active = False
         self._transcribing = False
+        self._voice_redirect = None
         self.popover.set_mic_recording(False)
         self._restore_ready_status()
         if self.settings.show_overlay:
@@ -700,6 +739,23 @@ class FreefallController(QObject):
         else:
             self._notify("Freefall voice", message, QSystemTrayIcon.MessageIcon.Warning)
         LOG.warning("voice: %s", message)
+
+    @staticmethod
+    def _redirect_prompt(original: str, correction: str) -> str:
+        if original.strip():
+            return (
+                "The user interrupted the previous run to correct it. Continue the original task "
+                "from the current screen; do not start over unless the correction requires it.\n"
+                f"Original task: {original}\n"
+                f"User correction: {correction}"
+            )
+        return f"User correction: {correction}"
+
+    def _start_redirect(self, prompt: str, mode: str, target: str | None) -> None:
+        if self._quitting:
+            return
+        if not self.submit_text(prompt, mode=mode, target=target):
+            self.show_popover()
 
     def _restore_ready_status(self) -> None:
         if self.task_busy:
@@ -1115,6 +1171,8 @@ class FreefallController(QObject):
         pass
 
     def _task_finished(self, task: Task) -> None:
+        redirect = self._redirect_pending
+        self._redirect_pending = None
         self._restore_ready_status()
         self._pending_confirm_id = None
         self.popover.set_hold_open(False)
@@ -1143,7 +1201,7 @@ class FreefallController(QObject):
         self.popover.set_history(self.history)
         if self.tasks is not None:
             self.tasks.task = task
-        if not self.popover.isVisible():
+        if not self.popover.isVisible() and redirect is None:
             if task.stopped:
                 message = "Task stopped."
             elif task.success:
@@ -1159,7 +1217,11 @@ class FreefallController(QObject):
             self.speaker.speak(" ".join(task.said))
         if self._live_active:
             QTimer.singleShot(0, self._live_after_task)
-        if self._show_popover_after_task and not self._quitting and not self._dialog_open:
+        if redirect is not None and not self._quitting:
+            self._show_popover_after_task = False
+            prompt, mode, target = redirect
+            QTimer.singleShot(0, lambda p=prompt, m=mode, t=target: self._start_redirect(p, m, t))
+        elif self._show_popover_after_task and not self._quitting and not self._dialog_open:
             self._show_popover_after_task = False
             QTimer.singleShot(0, self.show_popover)
         LOG.info(
@@ -1174,6 +1236,7 @@ class FreefallController(QObject):
     def _task_failed(self, message: str) -> None:
         self._restore_ready_status()
         self._show_popover_after_task = False
+        self._redirect_pending = None
         self._pending_confirm_id = None
         self.popover.set_hold_open(False)
         self.popover.clear_confirmation()

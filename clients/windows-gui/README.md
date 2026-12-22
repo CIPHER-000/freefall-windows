@@ -110,7 +110,9 @@ the extra `gui` folder or the patched client/brain files.
    app while your pointer stays put; **Drive** moves your real mouse and types
    real keys; **Guide** answers, points and draws without acting. When the
    popover closes, a small floating Freefall button stays on top; click it to
-   reopen the popover and drag it to move it.
+   reopen the popover and drag it to move it. The popover header has
+   **Minimize** (hide it to the floating button) and **Close** (quit Freefall)
+   buttons.
 3. Hold **Ctrl+Space** from any app to talk. Release to transcribe and send.
    Click the microphone in the popover to start/stop by hand too. The shortcut
    and microphone are configurable in Settings > Voice.
@@ -128,8 +130,11 @@ the extra `gui` folder or the patched client/brain files.
    was open when the task started it returns with the result. Planning turns
    have **no fixed cap** by default; the longest-a-task limit, the repetition
    guard, safety checks and **Esc twice** still stop a run. While a task is
-   working, push-to-talk is disabled; with **Live** listening on, saying "stop"
-   or "cancel" stops the current task and other speech waits for the next one.
+   working, hold the talk shortcut to speak a correction: releasing stops that
+   run and re-plans from the current screen with the original task plus your
+   correction. Saying only "stop" or "cancel" stops it without re-planning.
+   With **Live** listening on, "stop" or "cancel" stops the task and other
+   speech waits for the next one.
 
 ### Settings
 

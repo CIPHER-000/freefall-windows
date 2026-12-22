@@ -129,6 +129,12 @@ class Popover(QWidget):
         self.settings_button = IconButton("\ue713", "Settings", 27)
         self.settings_button.clicked.connect(lambda: self.controller.open_settings())
         header.addWidget(self.settings_button)
+        self.minimize_button = IconButton("\ue921", "Minimize to the floating button", 27)
+        self.minimize_button.clicked.connect(self.hide)
+        header.addWidget(self.minimize_button)
+        self.close_button = IconButton("\ue8bb", "Close Freefall", 27)
+        self.close_button.clicked.connect(self.controller.quit)
+        header.addWidget(self.close_button)
         layout.addLayout(header)
 
         # Brain/setup banner
