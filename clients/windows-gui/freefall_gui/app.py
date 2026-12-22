@@ -30,6 +30,7 @@ from .live import LiveListener
 from .onboarding import WelcomeDialog
 from .overlay import StatusOverlay
 from .popover import NOISY_WINDOWS, Popover, short_title
+from .remote import PhoneServer
 from .settings import MODES, Settings, add_history, load_history, load_settings, save_settings
 from .settings_dialog import ConsentDialog, SettingsDialog
 from .theme import Palette, apply_theme
@@ -91,6 +92,8 @@ class FreefallController(QObject):
         self.app.setQuitOnLastWindowClosed(False)
         self.install = install
         self.settings: Settings = load_settings()
+        if self.settings.ensure_phone_credentials():
+            save_settings(self.settings)
         self.history: list[dict] = load_history()
         self.last_foreign: dict[str, Any] | None = None
         self._show_on_launch = show_on_launch
@@ -118,6 +121,8 @@ class FreefallController(QObject):
         self.overlay = StatusOverlay()
         self.drawings = DrawingOverlay()
         self.popover = Popover(self)
+        self.phone = PhoneServer(self)
+        self.phone.start()
         self._listen_timeout = QTimer(self)
         self._listen_timeout.setSingleShot(True)
         self._listen_timeout.timeout.connect(self.stop_listening)
@@ -170,6 +175,57 @@ class FreefallController(QObject):
     @property
     def brain_ready(self) -> bool:
         return self.brain is not None and self.brain.ready
+
+    # ------------------------------------------------------------- phone remote
+    def remote_state(self) -> dict[str, Any]:
+        task = self.tasks.task if self.tasks is not None else None
+        current = None
+        if self.task_busy and task is not None:
+            current = {
+                "text": task.text,
+                "mode": task.mode,
+                "actions": task.ok_count,
+                "seconds": round(task.elapsed, 1),
+            }
+        return {
+            "ready": self.brain_ready,
+            "busy": self.task_busy,
+            "mode": self.settings.mode,
+            "voice": bool(read_user_env("DEEPSEEK_API_KEY")),
+            "current": current,
+            "history": self.history[:8],
+        }
+
+    def remote_submit(self, text: str) -> dict[str, Any]:
+        text = " ".join((text or "").split())[:20000]
+        if not text:
+            return {"ok": False, "error": "the task is empty"}
+        if self.task_busy:
+            task = self.tasks.task if self.tasks is not None else None
+            if task is None:
+                return {"ok": False, "error": "Freefall is busy"}
+            prompt = self._redirect_prompt(task.text, text)
+            self._redirect_pending = (prompt, task.mode, task.target)
+            LOG.info("phone redirect: %s", short_title(text, 160))
+            self.stop_task()
+            return {"ok": True, "redirected": True}
+        if not self.brain_ready:
+            return {"ok": False, "error": "the Freefall brain is not ready"}
+        if not self.settings.has_consent(voice=self.settings.asr_key_present()):
+            return {"ok": False, "error": "approve Freefall's disclosure once on the PC first"}
+        LOG.info("phone task: %s", short_title(text, 160))
+        accepted = self.submit_text(text)
+        if not accepted:
+            return {"ok": False, "error": "could not start the task"}
+        return {"ok": True, "redirected": False}
+
+    def remote_stop(self) -> dict[str, Any]:
+        self._redirect_pending = None
+        if self.task_busy:
+            LOG.info("phone stop")
+            self.stop_task()
+            return {"ok": True, "stopped": True}
+        return {"ok": True, "stopped": False}
 
     def tray_rect(self) -> QRect:
         if self.tray is None:
@@ -496,6 +552,7 @@ class FreefallController(QObject):
         if self.settings.mode == "drive" and not self.settings.drive_allowed:
             self.settings.mode = "dry-run"
         save_settings(self.settings)
+        self.phone.start()
         write_user_env("FREEFALL_PROVIDER", self.settings.spec)
         if self.brain is not None:
             self.brain.settings = self.settings
@@ -1279,6 +1336,7 @@ class FreefallController(QObject):
         try:
             self._fg_timer.stop()
             self._listen_timeout.stop()
+            self.phone.stop()
             if self._live_active or self.live_listener is not None:
                 self.stop_live("shutdown")
             self.hotkeys.stop()

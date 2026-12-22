@@ -146,10 +146,35 @@ the extra `gui` folder or the patched client/brain files.
 - **Behaviour** — default mode, task time limit, the floating status pill, and
   the Drive-mode, auto-approve and no-turn-limit switches, plus the full-screen
   capture display (automatic, or a specific monitor), and the floating-button
-  switch.
+  switch and phone-access controls.
 - **Privacy** — what each provider receives, and a button to forget accepted
   recipients. The tray app's own state is in `%USERPROFILE%\.freefall\windows-gui.json`.
 - **About** — brain status, install path and the last brain notes.
+
+### Phone remote (Android)
+
+The native Android client is in [`clients/android-remote`](../android-remote/README.md).
+It can send text or spoken tasks, send a correction while a task is running,
+show recent history, and stop the task. Screen capture and computer control
+remain on the PC.
+
+1. In **Settings > Behaviour > Phone access**, enable phone access. The server
+   listens only on `127.0.0.1`; note the port (default `8787`) and pairing code.
+2. Install Tailscale on this PC and on the phone and sign in to the same
+   account. That gives access away from home without opening a router port.
+3. Recommended: enable **Tailscale Serve** for your tailnet, then from an
+   **Administrator** terminal run `tailscale serve --bg 8787`. Use the
+   `https://<pc>.<tailnet>.ts.net` address shown by `tailscale serve status`.
+   If Serve is not enabled, an equivalent private option is to forward the
+   loopback port on the PC's Tailscale IP and allow that port only from
+   `100.64.0.0/10`; use `http://<pc-tailscale-ip>:8787`. Tailscale still encrypts
+   that connection. HTTPS Serve is preferred.
+4. Install the APK, enter the address and pairing code, and press Pair.
+
+The pairing code can be reset in the same settings section; that immediately
+invalidates all paired phones. Do not forward the server port to the internet.
+The phone's requests require the token returned by pairing; the HTTP server is
+rate-limited on wrong pairing codes.
 
 The **safety check** uses the planner's provider through Freefall's structured
 decision API whenever the planner has a working key. That provider already

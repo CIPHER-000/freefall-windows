@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import tempfile
 from dataclasses import asdict, dataclass, field
 
 from . import paths
 from .winenv import read_user_env
+
+PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def new_pairing_code() -> str:
+    return "".join(secrets.choice(PAIR_ALPHABET) for _ in range(10))
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,10 @@ class Settings:
     show_launcher: bool = True
     launcher_x: int = -1
     launcher_y: int = -1
+    phone_access: bool = False
+    phone_port: int = 8787
+    phone_code: str = ""
+    phone_token: str = ""
     onboarded: bool = False
     accepted: list[str] = field(default_factory=list)
 
@@ -135,6 +146,22 @@ class Settings:
     def reset_consent(self) -> None:
         self.accepted.clear()
 
+    def ensure_phone_credentials(self) -> bool:
+        """Create the local pairing code/token if they are missing."""
+        changed = False
+        if not self.phone_code:
+            self.phone_code = new_pairing_code()
+            changed = True
+        if not self.phone_token:
+            self.phone_token = secrets.token_urlsafe(32)
+            changed = True
+        return changed
+
+    def rotate_phone_credentials(self) -> None:
+        """Invalidate every already-paired phone."""
+        self.phone_code = new_pairing_code()
+        self.phone_token = secrets.token_urlsafe(32)
+
     def sanitized(self) -> "Settings":
         if self.mode not in VALID_MODES:
             self.mode = "dry-run"
@@ -157,6 +184,14 @@ class Settings:
         except (TypeError, ValueError):
             self.launcher_x = -1
             self.launcher_y = -1
+        try:
+            self.phone_port = max(1024, min(int(self.phone_port or 8787), 65535))
+        except (TypeError, ValueError):
+            self.phone_port = 8787
+        self.phone_code = "".join(ch for ch in str(self.phone_code or "").upper() if ch in PAIR_ALPHABET)
+        if len(self.phone_code) < 8:
+            self.phone_code = ""
+        self.phone_token = str(self.phone_token or "").strip()
         self.microphone = str(self.microphone or "").strip()
         try:
             self.display = max(0, int(self.display or 0))

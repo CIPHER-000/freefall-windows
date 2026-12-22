@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -30,6 +31,7 @@ from .settings import (
     PROVIDERS,
     VOICE_ASR_ENV,
     Settings,
+    new_pairing_code,
     provider_for,
 )
 from .theme import Palette, ui_font
@@ -110,7 +112,7 @@ class SettingsDialog(QDialog):
         self.stack = QStackedWidget()
         self.stack.addWidget(self._models_page())
         self.stack.addWidget(self._voice_page())
-        self.stack.addWidget(self._behaviour_page())
+        self.stack.addWidget(self._scroll(self._behaviour_page()))
         self.stack.addWidget(self._privacy_page())
         self.stack.addWidget(self._about_page())
         right.addWidget(self.stack, 1)
@@ -134,6 +136,13 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(9)
         return page, layout
+
+    def _scroll(self, page: QWidget) -> QScrollArea:
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setWidget(page)
+        return area
 
     def _page_title(self, layout: QVBoxLayout, title: str, subtitle: str) -> None:
         label = QLabel(title)
@@ -295,6 +304,31 @@ class SettingsDialog(QDialog):
                 "while the popover is open."
             )
         )
+        layout.addWidget(_section("PHONE ACCESS"))
+        self.phone_check = QCheckBox("Allow my phone to control Freefall through this PC")
+        layout.addWidget(self.phone_check)
+        self.phone_port_spin = QSpinBox()
+        self.phone_port_spin.setRange(1024, 65535)
+        self.phone_port_spin.setSuffix(" port")
+        layout.addWidget(_label("Local server port"))
+        layout.addWidget(self.phone_port_spin)
+        layout.addWidget(_label("Phone pairing code"))
+        self.phone_code_edit = QLineEdit()
+        self.phone_code_edit.setReadOnly(True)
+        self.phone_code_edit.setMaxLength(16)
+        layout.addWidget(self.phone_code_edit)
+        self.phone_reset_button = QPushButton("Reset pairing")
+        self.phone_reset_button.clicked.connect(self._reset_phone_pairing)
+        layout.addWidget(self.phone_reset_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(
+            _hint(
+                "The server listens only on 127.0.0.1. For access away from home, install "
+                "Tailscale on this PC and your phone, sign in to the same account, then run "
+                "`tailscale serve --bg <port>` once. Use the resulting "
+                "https://<pc>.<tailnet>.ts.net address in the phone app. Do not port-forward "
+                "this server to the internet."
+            )
+        )
         layout.addStretch(1)
         return page
 
@@ -389,6 +423,10 @@ class SettingsDialog(QDialog):
         self.drive_check.setChecked(bool(settings.drive_allowed))
         self.auto_approve_check.setChecked(bool(settings.auto_approve))
         self.launcher_check.setChecked(bool(settings.show_launcher))
+        self.phone_check.setChecked(bool(settings.phone_access))
+        self.phone_port_spin.setValue(int(settings.phone_port))
+        self._phone_reset = False
+        self.phone_code_edit.setText(str(settings.phone_code))
         display_index = self.display_combo.findData(int(settings.display or 0))
         if display_index >= 0:
             self.display_combo.setCurrentIndex(display_index)
@@ -405,6 +443,10 @@ class SettingsDialog(QDialog):
             self.key_edit.blockSignals(False)
             self._update_privacy_view()
         self._update_provider_view()
+
+    def _reset_phone_pairing(self) -> None:
+        self._phone_reset = True
+        self.phone_code_edit.setText(new_pairing_code())
 
     @property
     def _load_done(self) -> bool:
@@ -556,6 +598,11 @@ class SettingsDialog(QDialog):
         settings.drive_allowed = self.drive_check.isChecked()
         settings.auto_approve = auto_approve
         settings.show_launcher = self.launcher_check.isChecked()
+        settings.phone_access = self.phone_check.isChecked()
+        settings.phone_port = int(self.phone_port_spin.value())
+        if getattr(self, "_phone_reset", False):
+            settings.rotate_phone_credentials()
+            settings.phone_code = self.phone_code_edit.text().strip().upper()
         settings.display = int(self.display_combo.currentData() or 0)
         if self.out_reset_consent:
             settings.reset_consent()
