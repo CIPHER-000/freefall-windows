@@ -105,6 +105,7 @@ class FreefallController(QObject):
         self._brain_note = ""
         self._startup_done = False
         self._pending_confirm_id: str | None = None
+        self._show_popover_after_task = False
 
         self.brain = BrainManager(install, self.settings, self) if install else None
         self.tasks = TaskRunner(install, self) if install else None
@@ -1068,6 +1069,8 @@ class FreefallController(QObject):
             self.tasks.answer_confirm(approved)
         if self._dialog_open:
             return
+        if self.task_busy and self.popover.isVisible():
+            self.popover.hide()
         if self.settings.show_overlay:
             if self.task_busy:
                 self.overlay.show_status("Working", accent=Palette.blue)
@@ -1090,6 +1093,12 @@ class FreefallController(QObject):
     def _task_started(self, task: Task) -> None:
         self.speaker.stop()
         self.drawings.clear()
+        self._show_popover_after_task = self.popover.isVisible()
+        if self._show_popover_after_task:
+            # The popover is always on top and excluded from the agent's
+            # screenshots; leaving it open over the target hides clicks from
+            # the planner. Get out of its way while it works.
+            self.popover.hide()
         self._pending_confirm_id = None
         self.popover.clear_confirmation()
         self.popover.set_hold_open(False)
@@ -1150,6 +1159,9 @@ class FreefallController(QObject):
             self.speaker.speak(" ".join(task.said))
         if self._live_active:
             QTimer.singleShot(0, self._live_after_task)
+        if self._show_popover_after_task and not self._quitting and not self._dialog_open:
+            self._show_popover_after_task = False
+            QTimer.singleShot(0, self.show_popover)
         LOG.info(
             "task finished: ok=%s stopped=%s actions=%s seconds=%.1f error=%s",
             task.success,
@@ -1161,6 +1173,7 @@ class FreefallController(QObject):
 
     def _task_failed(self, message: str) -> None:
         self._restore_ready_status()
+        self._show_popover_after_task = False
         self._pending_confirm_id = None
         self.popover.set_hold_open(False)
         self.popover.clear_confirmation()

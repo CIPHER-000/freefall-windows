@@ -124,6 +124,8 @@ the extra `gui` folder or the patched client/brain files.
    declined. Settings > Behaviour has an explicit **Auto-approve every safety
    confirmation** switch that skips those cards while it is on; it is off by
    default and is dangerous, because it also approves sends, deletes and closes.
+   The popover hides while a task runs so it cannot cover the target app; if it
+   was open when the task started it returns with the result.
 
 ### Settings
 
