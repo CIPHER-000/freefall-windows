@@ -274,6 +274,17 @@ class SettingsDialog(QDialog):
         )
         auto_hint.setStyleSheet(f"color: {Palette.amber}; font-size: 9pt;")
         layout.addWidget(auto_hint)
+        layout.addWidget(_section("FLOATING BUTTON"))
+        self.launcher_check = QCheckBox(
+            "Show the floating Freefall button when the popover is closed"
+        )
+        layout.addWidget(self.launcher_check)
+        layout.addWidget(
+            _hint(
+                "Click it to reopen Freefall. Drag it to move it; it stays on top and is hidden "
+                "while the popover is open."
+            )
+        )
         layout.addStretch(1)
         return page
 
@@ -366,6 +377,7 @@ class SettingsDialog(QDialog):
         self.overlay_check.setChecked(settings.show_overlay)
         self.drive_check.setChecked(bool(settings.drive_allowed))
         self.auto_approve_check.setChecked(bool(settings.auto_approve))
+        self.launcher_check.setChecked(bool(settings.show_launcher))
         display_index = self.display_combo.findData(int(settings.display or 0))
         if display_index >= 0:
             self.display_combo.setCurrentIndex(display_index)
@@ -531,6 +543,7 @@ class SettingsDialog(QDialog):
         settings.show_overlay = self.overlay_check.isChecked()
         settings.drive_allowed = self.drive_check.isChecked()
         settings.auto_approve = auto_approve
+        settings.show_launcher = self.launcher_check.isChecked()
         settings.display = int(self.display_combo.currentData() or 0)
         if self.out_reset_consent:
             settings.reset_consent()

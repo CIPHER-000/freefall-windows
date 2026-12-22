@@ -6,7 +6,7 @@ import os
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
@@ -56,6 +56,8 @@ def short_title(text: str, limit: int = 60) -> str:
 
 
 class Popover(QWidget):
+    visibility_changed = Signal(bool)
+
     def __init__(self, controller: "FreefallController") -> None:
         flags = (
             Qt.WindowType.Tool
@@ -472,10 +474,15 @@ class Popover(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self._suppress_hide = True
-        QTimer.singleShot(250, lambda: setattr(self, "_suppress_hide", False))
+        QTimer.singleShot(600, lambda: setattr(self, "_suppress_hide", False))
         from .winenv import hide_from_capture
 
         hide_from_capture(int(self.winId()))
+        self.visibility_changed.emit(True)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().hideEvent(event)
+        self.visibility_changed.emit(False)
 
     # ---------------------------------------------------------------- ask/mode
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API

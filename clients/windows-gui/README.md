@@ -108,7 +108,9 @@ the extra `gui` folder or the patched client/brain files.
 2. Left-click the tray icon to open the popover. Type a task and press Enter.
    In **Dry-run** nothing is clicked; **Background** acts inside the selected
    app while your pointer stays put; **Drive** moves your real mouse and types
-   real keys; **Guide** answers, points and draws without acting.
+   real keys; **Guide** answers, points and draws without acting. When the
+   popover closes, a small floating Freefall button stays on top; click it to
+   reopen the popover and drag it to move it.
 3. Hold **Ctrl+Space** from any app to talk. Release to transcribe and send.
    Click the microphone in the popover to start/stop by hand too. The shortcut
    and microphone are configurable in Settings > Voice.
@@ -132,7 +134,8 @@ the extra `gui` folder or the patched client/brain files.
 - **Voice** — talk shortcut, microphone, spoken replies.
 - **Behaviour** — default mode, task time limit, the floating status pill, and
   the Drive-mode and auto-approve permission switches, plus the full-screen
-  capture display (automatic, or a specific monitor).
+  capture display (automatic, or a specific monitor), and the floating-button
+  switch.
 - **Privacy** — what each provider receives, and a button to forget accepted
   recipients. The tray app's own state is in `%USERPROFILE%\.freefall\windows-gui.json`.
 - **About** — brain status, install path and the last brain notes.

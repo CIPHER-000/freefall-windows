@@ -70,6 +70,9 @@ class Settings:
     show_overlay: bool = True
     drive_allowed: bool = False
     auto_approve: bool = False
+    show_launcher: bool = True
+    launcher_x: int = -1
+    launcher_y: int = -1
     onboarded: bool = False
     accepted: list[str] = field(default_factory=list)
 
@@ -147,6 +150,12 @@ class Settings:
         self.task_timeout_s = max(10, min(int(self.task_timeout_s or 180), 900))
         self.hotkey = (self.hotkey or HOTKEY_DEFAULT).strip().lower()
         self.target_app = (self.target_app or "").strip()
+        try:
+            self.launcher_x = int(self.launcher_x)
+            self.launcher_y = int(self.launcher_y)
+        except (TypeError, ValueError):
+            self.launcher_x = -1
+            self.launcher_y = -1
         self.microphone = str(self.microphone or "").strip()
         try:
             self.display = max(0, int(self.display or 0))

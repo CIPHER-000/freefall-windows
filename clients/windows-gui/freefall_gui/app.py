@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from typing import Any
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
 from . import APP_ID, APP_NAME, __version__, paths
 from .backend import BrainManager, Install, Task, TaskRunner
 from .drawing import DrawingOverlay
+from .launcher import FloatingLauncher
 from .live import LiveListener
 from .onboarding import WelcomeDialog
 from .overlay import StatusOverlay
@@ -131,8 +133,15 @@ class FreefallController(QObject):
         self._tray_icon = QIcon(str(paths.resource("freefall.ico")))
         if self._tray_icon.isNull():
             self._tray_icon = QIcon(str(paths.resource("icon.png")))
+        self._tray_last_activation = 0.0
         self.app.setWindowIcon(self._tray_icon)
         self._build_tray()
+        launcher_position = None
+        if self.settings.launcher_x >= 0 and self.settings.launcher_y >= 0:
+            launcher_position = (int(self.settings.launcher_x), int(self.settings.launcher_y))
+        self.launcher = FloatingLauncher(self._tray_icon, position=launcher_position)
+        self.launcher.clicked.connect(self.show_popover)
+        self.launcher.moved.connect(self._launcher_moved)
         self._connect()
         self._update_status("Starting", Palette.amber)
         if self.brain is not None:
@@ -144,6 +153,7 @@ class FreefallController(QObject):
                 action="dismiss",
             )
         QTimer.singleShot(260, self._startup_ui)
+        QTimer.singleShot(700, self._sync_launcher)
 
     # ------------------------------------------------------------------ modes
     @property
@@ -205,11 +215,19 @@ class FreefallController(QObject):
         return menu
 
     def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason in (
+        if reason not in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
-            self.toggle_popover()
+            return
+        # Windows can deliver Trigger, DoubleClick and another Trigger for one
+        # double click (especially from the hidden-icons flyout). Treat the
+        # burst as one activation so it cannot open and immediately close.
+        now = time.monotonic()
+        if now - self._tray_last_activation < 0.45:
+            return
+        self._tray_last_activation = now
+        self.toggle_popover()
 
     def toggle_popover(self) -> None:
         if self.popover.confirmation_open:
@@ -222,6 +240,34 @@ class FreefallController(QObject):
 
     def show_popover(self) -> None:
         self.popover.popup(self.tray_rect())
+
+    def _launcher_moved(self, x: int, y: int) -> None:
+        self.settings.launcher_x = int(x)
+        self.settings.launcher_y = int(y)
+        save_settings(self.settings)
+        LOG.info("floating launcher moved to %s,%s", x, y)
+
+    def _on_popover_visibility(self, _visible: bool) -> None:
+        self._sync_launcher()
+
+    def _sync_launcher(self) -> None:
+        """Show the floating launcher whenever the popover is not on screen."""
+        if not hasattr(self, "launcher"):
+            return
+        visible = (
+            bool(self.settings.show_launcher)
+            and bool(self.settings.onboarded)
+            and not self.task_busy
+            and not self.popover.isVisible()
+            and not self._dialog_open
+            and not self._quitting
+        )
+        if visible:
+            self.launcher.ensure_visible()
+            self.launcher.show()
+            self.launcher.raise_()
+        else:
+            self.launcher.hide()
 
     # --------------------------------------------------------------- signals
     def _connect(self) -> None:
@@ -242,6 +288,7 @@ class FreefallController(QObject):
             self.tasks.finished.connect(self._task_finished)
             self.tasks.failed.connect(self._task_failed)
         self.hotkeys.start()
+        self.popover.visibility_changed.connect(self._on_popover_visibility)
 
     def _startup_ui(self) -> None:
         if self._startup_done:
@@ -380,11 +427,13 @@ class FreefallController(QObject):
         save_settings(self.settings)
         write_user_env("FREEFALL_PROVIDER", self.settings.spec)
         self.popover.set_settings_changed()
+        self._sync_launcher()
 
     def show_welcome(self) -> None:
         if self._dialog_open:
             return
         self._dialog_open = True
+        self._sync_launcher()
         self.popover.set_modal_open(True)
         was_visible = self.popover.isVisible()
         if was_visible:
@@ -396,6 +445,7 @@ class FreefallController(QObject):
         self.popover.set_modal_open(False)
         if accepted:
             self.show_popover()
+        QTimer.singleShot(250, self._sync_launcher)
 
     def open_settings(self, parent=None, from_onboarding: bool = False) -> bool:
         if self.task_busy or self._voice_active or self._transcribing:
@@ -409,6 +459,7 @@ class FreefallController(QObject):
         was_visible = self.popover.isVisible()
         if not from_onboarding:
             self._dialog_open = True
+            self._sync_launcher()
             self.popover.set_modal_open(True)
             if was_visible:
                 self.popover.hide()
@@ -423,6 +474,7 @@ class FreefallController(QObject):
             self._apply_settings(dialog)
         if not from_onboarding and was_visible:
             QTimer.singleShot(150, self.show_popover)
+        QTimer.singleShot(250, self._sync_launcher)
         return accepted
 
     def _apply_settings(self, dialog: SettingsDialog) -> None:
@@ -451,6 +503,7 @@ class FreefallController(QObject):
         if not self.settings.show_overlay:
             self.overlay.hide_status()
         self.popover.set_settings_changed()
+        self._sync_launcher()
         if self.brain is not None:
             self.brain.stop()
             self._update_status("Starting", Palette.amber)
@@ -468,6 +521,7 @@ class FreefallController(QObject):
                 self.popover.hide()
             previous_dialog = self._dialog_open
             self._dialog_open = True
+            self._sync_launcher()
             box = QMessageBox(None)
             box.setWindowTitle("Allow Drive mode?")
             box.setIcon(QMessageBox.Icon.Question)
@@ -488,6 +542,7 @@ class FreefallController(QObject):
             self.popover.set_modal_open(False)
             if was_visible:
                 QTimer.singleShot(150, self.show_popover)
+            QTimer.singleShot(250, self._sync_launcher)
             if answer != QMessageBox.StandardButton.Yes:
                 return False
             self.settings.drive_allowed = True
@@ -953,11 +1008,13 @@ class FreefallController(QObject):
         self.popover.set_modal_open(True)
         previous_dialog = self._dialog_open
         self._dialog_open = True
+        self._sync_launcher()
         dialog = ConsentDialog(services, mode_text, parent=self.popover if was_visible else None)
         self._center(dialog)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._dialog_open = previous_dialog
         self.popover.set_modal_open(False)
+        QTimer.singleShot(250, self._sync_launcher)
         if not accepted:
             return False
         self.settings.accept_consent(voice=voice_possible)
@@ -1039,6 +1096,7 @@ class FreefallController(QObject):
         self.popover.set_banner(None)
         self.popover.task_started(task)
         self._update_status("Working", Palette.blue)
+        self._sync_launcher()
         if self.settings.show_overlay:
             self.overlay.show_status("Working", accent=Palette.blue)
         LOG.info("task started: mode=%s voice=%s", task.mode, bool(self._voice_active))
@@ -1053,6 +1111,7 @@ class FreefallController(QObject):
         self.popover.set_hold_open(False)
         self.popover.clear_confirmation()
         self.popover.task_finished(task)
+        self._sync_launcher()
         if self.settings.show_overlay:
             if task.stopped:
                 self.overlay.finish("Stopped", success=False, hold_ms=2200)
@@ -1106,6 +1165,7 @@ class FreefallController(QObject):
         self.popover.set_hold_open(False)
         self.popover.clear_confirmation()
         self.popover.task_failed(message)
+        self._sync_launcher()
         if self.settings.show_overlay:
             self.overlay.finish("Could not start", success=False, hold_ms=2200)
         self.show_popover()
@@ -1154,6 +1214,7 @@ class FreefallController(QObject):
             self.overlay.hide_status()
             self.drawings.close()
             self.popover.hide()
+            self.launcher.hide()
             if self.tray is not None:
                 self.tray.hide()
         except Exception:
