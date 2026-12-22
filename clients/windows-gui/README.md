@@ -21,6 +21,11 @@ parts Mac users get from the menu-bar app:
   runs pauses it and re-plans; only **Esc twice** or Stop ends the task;
 - **phone floating talk button**: the Android client can keep a draggable
   Freefall button over other apps; hold it to talk without opening the app;
+- **live phone responses**: the agent's `say` and written `answer` replies are
+  streamed to a Live Response card in the Android app, with background reply
+  notifications while the app is running;
+- **phone fast-mode control**: the Android app shows the PC's fast-mode state
+  and can toggle it (the PC brain restarts to apply it);
 - **Live listening**: an always-on microphone mode that detects speech locally,
   transcribes with DeepSeek, and sends requests without holding a key. It pauses
   while replies are spoken and queues the next request while a task is running;
@@ -159,7 +164,8 @@ the task does not end. If you are still busy, it waits briefly and tries again.
   fast mode (local safety checks and lighter frames), and the Drive-mode,
   auto-approve and no-turn-limit switches, plus the full-screen capture display
   (automatic, or a specific monitor), and the floating-button switch and
-  phone-access controls.
+  phone-access controls. The Behaviour page uses grouped cards, readable
+  light-mode contrast and switch controls instead of the old raw checkboxes.
 - **Privacy** — what each provider receives, and a button to forget accepted
   recipients. The tray app's own state is in `%USERPROFILE%\.freefall\windows-gui.json`.
 - **About** — brain status, install path and the last brain notes.
@@ -169,7 +175,9 @@ the task does not end. If you are still busy, it waits briefly and tries again.
 The native Android client is in [`clients/android-remote`](../android-remote/README.md).
 It can send text or spoken tasks, send a correction while a task is running,
 show recent history, stop the task, and keep a **floating hold-to-talk button**
-over other apps. Screen capture and computer control remain on the PC.
+over other apps. Its **Live response** card streams the agent's spoken and
+written replies back to the phone, and it shows a **Fast mode on PC** switch.
+Screen capture and computer control remain on the PC.
 
 The complete setup, controls, security notes and troubleshooting guide is
 [`docs/phone-remote.md`](../../docs/phone-remote.md).

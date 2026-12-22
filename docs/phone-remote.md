@@ -15,7 +15,7 @@ Android phone was typed into Notepad on the PC by Freefall.
 
 ## What you need
 
-- Freefall for Windows 0.5.0.0 or newer.
+- Freefall for Windows 0.6.0.0 or newer.
 - Android 8.0 or newer for the phone app.
 - Tailscale installed and signed in on the PC and the phone, using the same
   tailnet account.
@@ -75,7 +75,7 @@ Download the APK from the
 install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.2.0.apk
+adb install -r -g Freefall-Remote-Android-0.3.0.apk
 ```
 
 `-g` grants the microphone permission at install time. On the phone, allow
@@ -118,7 +118,34 @@ Android may show a microphone privacy indicator while the floating button is
 available. Freefall only captures audio while you hold the button; the rest of
 the time the button is idle.
 
-## 5. Control Freefall from the phone
+## 5. Read live responses and control fast mode
+
+The app now keeps a **Live response** card open to the PC. When a task is
+running, the card shows:
+
+- the request you sent;
+- each spoken (`say`) or written (`answer`) reply from the agent as it arrives;
+- a short completion line with actions and time, or the failure/stop reason.
+
+If the agent finishes without an explicit spoken or written reply, the final
+done summary is forwarded to the card as the reply.
+
+The card watches the PC over an authenticated Server-Sent Events stream, so
+there is no manual refresh and no need to look at the PC screen. It replays
+recent responses when the app reconnects. If the app is in the background,
+new replies also arrive as Android notifications (notifications must be
+allowed for Freefall Remote).
+
+The same card has a **Fast mode on PC** switch. Turning it off/on changes the
+PC's fast-mode setting and restarts the PC brain. The switch is disabled while
+a task is running; stop the task first. Changing it from the phone is equivalent
+to changing Settings > Behaviour > Speed on the PC.
+
+Notifications are delivered while the app process is alive. With the floating
+talk button enabled, its foreground service keeps the process and the response
+stream running while you use other apps.
+
+## 6. Control Freefall from the phone
 
 | Control | What it does |
 |---|---|
@@ -127,6 +154,7 @@ the time the button is idle.
 | While a task is running, **Send task** highlights **Send correction** | Stops the current run and re-plans from the current screen using the original task plus your correction. |
 | **Stop task** | Stops the running task. |
 | **Show/Hide floating talk button** | Leaves the hold-to-talk parachute icon over other apps, or removes it. |
+| **Fast mode on PC** | Mirrors the PC setting. Changing it restarts the PC brain. |
 | **Recent** | Shows status and the last few tasks with DONE / FAILED / STOPPED, error text and duration. |
 | **Ready / Working** | Polls the PC every 1.5 seconds; “Ready” means the PC brain is up. |
 
@@ -157,12 +185,18 @@ screen capture and the mouse/keyboard work.
   Freefall Remote in Android settings, and allow notifications for the
   foreground-service notification. On Xiaomi/MIUI, also allow autostart if the
   button disappears after the phone sleeps.
+- **No live responses** — confirm the phone app shows **Live** in the Live
+  Response card and that the PC is running Freefall 0.6.0.0 or newer. Task
+  replies are shown only after the agent has produced its `say`/`answer` reply.
 - **URL stopped working after a reinstall/network change** — re-run
   `enable-tailnet-access.ps1`, or use the HTTPS Tailscale Serve address.
 - **Pairing expired** — the PC pairing was reset; pair again with the new code.
 
 ## Release history
 
+- **0.6.0.0 / Android 0.3.0** — live response stream (spoken and written
+  replies), background reply notifications while the app is running, fast-mode
+  status and toggle in the phone app, redesigned Windows Behaviour settings.
 - **0.5.0.0 / Android 0.2.0** — floating hold-to-talk button over other apps,
   draggable position, foreground-service notification, phone pairing preserved
   across upgrades.

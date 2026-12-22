@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import re
@@ -50,6 +51,8 @@ from .winenv import (
 
 LOG = logging.getLogger("freefall.gui")
 KEY_NEEDED = re.compile(r"needs ([A-Z0-9_]+), which is not (?:set|saved)")
+_RESPONSE_COMMAND = re.compile(r"^(say|answer)\b(.*)$", re.S)
+_QUOTED = re.compile(r'"((?:\\.|[^"\\])*)"', re.S)
 
 
 def setup_logging() -> None:
@@ -111,6 +114,7 @@ class FreefallController(QObject):
         self._startup_done = False
         self._pending_confirm_id: str | None = None
         self._show_popover_after_task = False
+        self._response_seen: set[str] = set()
 
         self.brain = BrainManager(install, self.settings, self) if install else None
         self.tasks = TaskRunner(install, self) if install else None
@@ -192,9 +196,23 @@ class FreefallController(QObject):
             "busy": self.task_busy,
             "mode": self.settings.mode,
             "voice": bool(read_user_env("DEEPSEEK_API_KEY")),
+            "fast_mode": bool(self.settings.fast_mode),
             "current": current,
             "history": self.history[:8],
         }
+
+    def remote_set_fast_mode(self, enabled: bool) -> dict[str, Any]:
+        if self.task_busy or self._voice_active or self._transcribing or self._dialog_open:
+            return {"ok": False, "error": "Finish the current task or close Settings on the PC first."}
+        enabled = bool(enabled)
+        if enabled == self.settings.fast_mode:
+            return {"ok": True, "fast_mode": enabled, "restarting": False}
+        self.settings.fast_mode = enabled
+        save_settings(self.settings)
+        if self.brain is not None:
+            self.brain.settings = self.settings
+            self.retry_brain()
+        return {"ok": True, "fast_mode": enabled, "restarting": True}
 
     def remote_submit(self, text: str) -> dict[str, Any]:
         text = " ".join((text or "").split())[:20000]
@@ -1171,6 +1189,17 @@ class FreefallController(QObject):
             self.drawings.handle_event(event)
         except Exception as exc:  # noqa: BLE001 - a drawing must never stop a task
             LOG.warning("drawing: %s", exc)
+        try:
+            if not isinstance(event, dict) or event.get("kind") != "line":
+                return
+            line = event.get("line")
+            if not isinstance(line, str):
+                return
+            response = self._parse_reply_command(line)
+            if response is not None and response[0] == "answer":
+                self._publish_response("answer", response[1], live=True)
+        except Exception:  # noqa: BLE001 - a feed must never disturb a drawing
+            pass
 
     def answer_confirmation(self, confirm_id: str, approved: bool) -> None:
         if not self._pending_confirm_id or confirm_id != self._pending_confirm_id:
@@ -1206,6 +1235,8 @@ class FreefallController(QObject):
     def _task_started(self, task: Task) -> None:
         self.speaker.stop()
         self.drawings.clear()
+        self._response_seen = set()
+        self.phone.publish_response("task", task.text)
         self._show_popover_after_task = self.popover.isVisible()
         if self._show_popover_after_task:
             # The popover is always on top and excluded from the agent's
@@ -1223,9 +1254,55 @@ class FreefallController(QObject):
             self.overlay.show_status("Working", accent=Palette.blue)
         LOG.info("task started: mode=%s voice=%s", task.mode, bool(self._voice_active))
 
-    def _task_line(self, _line: str) -> None:
+    def _task_line(self, line: str) -> None:
         # The popover's timer reads the Task object's counts as lines arrive.
-        pass
+        # Forward the planner's spoken/written replies to the phone stream.
+        try:
+            if line.startswith("step: "):
+                response = self._parse_reply_command(line[6:].strip())
+                if response is not None and response[0] == "say":
+                    self._publish_response("say", response[1], live=True)
+            elif line.startswith("say: "):
+                # The client repeats `say` at exit; use it only if no live
+                # `step: say` line was seen for this task.
+                self._publish_response("say", line[5:].strip(), live=False)
+        except Exception:  # noqa: BLE001 - a feed must never disturb the task
+            pass
+
+    @staticmethod
+    def _parse_reply_command(body: str) -> tuple[str, str] | None:
+        match = _RESPONSE_COMMAND.match(body.strip())
+        if not match:
+            return None
+        quoted = _QUOTED.findall(match.group(2))
+        if not quoted:
+            return None
+        try:
+            text = json.loads('"' + quoted[-1] + '"')
+        except ValueError:
+            text = quoted[-1]
+        text = str(text).strip()
+        return (match.group(1), text) if text else None
+
+    def _publish_response(self, label: str, text: str, *, live: bool) -> None:
+        text = str(text or "").strip()
+        if not text:
+            return
+        if not live and text in self._response_seen:
+            return
+        self._response_seen.add(text)
+        task = self.tasks.task.text if self.tasks is not None and self.tasks.task is not None else ""
+        self.phone.publish_response("reply", text, task=task, label=label)
+
+    def _publish_task_status(self, task: Task) -> None:
+        if task.stopped:
+            text = "Stopped."
+        elif task.success:
+            actions = task.ok_count
+            text = f"Done in {task.elapsed:.1f}s" + (f" - {actions} action{'s' if actions != 1 else ''}." if actions else ".")
+        else:
+            text = f"Task failed: {task.error or 'the client stopped'}"
+        self.phone.publish_response("status", text, task=task.text)
 
     def _task_finished(self, task: Task) -> None:
         redirect = self._redirect_pending
@@ -1256,6 +1333,7 @@ class FreefallController(QObject):
         }
         self.history = add_history(entry)
         self.popover.set_history(self.history)
+        self._publish_task_status(task)
         if self.tasks is not None:
             self.tasks.task = task
         if not self.popover.isVisible() and redirect is None:

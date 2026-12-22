@@ -4,7 +4,9 @@ Native Android phone client for the Freefall Windows tray app. It sends text
 tasks or recorded speech to the PC, can send a correction while a task is
 running, shows the current PC state and recent history, and can stop the task.
 It can also leave a floating hold-to-talk parachute button over other apps, so
-you can talk to the PC without opening the full app.
+you can talk to the PC without opening the full app. A **Live response** card
+streams the agent's spoken and written replies back from the PC, and shows a
+fast-mode switch for the PC.
 
 The client is a thin remote. Freefall's screen capture, model planning and
 mouse/keyboard control stay on the PC. The phone only talks to the PC app's
@@ -38,7 +40,7 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 Install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.2.0.apk
+adb install -r -g Freefall-Remote-Android-0.3.0.apk
 ```
 
 `-g` grants the microphone permission at install time.
@@ -92,6 +94,23 @@ screen sleeps.
 Required permissions: microphone, notifications, and display over other apps.
 The app requests these the first time you enable the floating button. The app
 keeps the same pairing token when upgraded over an older version.
+
+## Live responses
+
+With the app connected to Freefall for Windows 0.6.0.0 or newer, a
+**LIVE RESPONSE** card stays connected to the PC over an authenticated
+Server-Sent Events stream. It shows your request, the agent's `say` or `answer`
+reply as it arrives, and a small completion/failure line. Recent messages are
+replayed when the app reconnects.
+
+If the app is in the background, replies also arrive as Android notifications
+(notifications must be allowed). The stream runs while the app process is alive;
+the floating talk button's foreground service helps keep it alive while you use
+other apps.
+
+The same card contains a **Fast mode on PC** switch. It mirrors the PC's
+Settings > Behaviour > Speed value and restarts the PC brain. The switch is
+disabled while a task is running; stop the task before changing it.
 
 ## Security
 

@@ -1,5 +1,8 @@
-"""Patch an installed/upstream Freefall brain so Windows user takeover interrupts
-the running planner instead of stopping the task.
+"""Patch an installed/upstream Freefall brain:
+
+- Windows user takeover interrupts the running planner instead of stopping it;
+- a finished task with no explicit say/answer forwards its done summary as the
+  reply (so phone questions always get a response).
 
 Run with the target brain's Python, or pass the `freefall/server` directory.
 The edits are targeted text replacements and are idempotent.
@@ -103,6 +106,32 @@ def patch_session(path: Path) -> None:
         path.write_text(text, encoding="utf-8")
 
 
+def patch_final_summary(path: Path) -> None:
+    """Forward a done summary as a session-level reply when the model used
+    neither say nor answer. This keeps phone questions from ending with only
+    an empty 'Done' status."""
+    text = path.read_text(encoding="utf-8")
+    if 'await self.emit("say", text=result.summary)' in text:
+        return
+    old = (
+        "                finally:\n"
+        "                    self.planning = None\n"
+        "            if b.cfg.guide:\n"
+    )
+    new = (
+        "                finally:\n"
+        "                    self.planning = None\n"
+        "            if result.status == \"done\" and result.summary and not b.said:\n"
+        "                await self.emit(\"say\", text=result.summary)\n"
+        "                b.said.append(result.summary)\n"
+        "            if b.cfg.guide:\n"
+    )
+    if old not in text:
+        raise RuntimeError(f"session.py: final-summary point not found in {path}")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+
 def patch_dispatch(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     original = text
@@ -156,6 +185,7 @@ def main() -> int:
         print(f"not a Freefall server directory: {server}", file=sys.stderr)
         return 1
     patch_session(server / "session.py")
+    patch_final_summary(server / "session.py")
     patch_dispatch(server / "dispatch.py")
     for pyc in server.rglob("*.pyc"):
         try:

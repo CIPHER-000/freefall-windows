@@ -2,6 +2,10 @@ package com.freefall.remote;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -9,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -28,6 +33,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -35,11 +41,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -71,14 +80,33 @@ public class MainActivity extends Activity {
     private Button talkButton;
     private Button stopButton;
     private Button floatingButton;
+    private TextView responseStateText;
+    private ScrollView pageScroll;
+    private ScrollView responseScroll;
+    private LinearLayout responseList;
+    private TextView responseEmpty;
+    private Switch fastModeSwitch;
 
     private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newCachedThreadPool();
     private final Object recordLock = new Object();
+    private final Object responseLock = new Object();
 
     private volatile String baseUrl = "";
     private volatile String token = "";
+    private volatile String responseFeedId = "";
+    private volatile long responseLastId = 0;
+    private volatile long responseGeneration = 0;
+    private volatile boolean responseStreamOn = false;
+    private volatile HttpURLConnection responseConnection;
+    private Thread responseThread;
+    private volatile boolean activityResumed = false;
+    private volatile boolean fastModeChanging = false;
+    private boolean settingFastMode = false;
+    private NotificationManager notificationManager;
+    private static final String RESPONSE_CHANNEL_ID = "freefall_responses";
+    private static final int RESPONSE_NOTIFICATION_ID = 8124;
     private boolean floatingWanted;
     private volatile boolean destroyed = false;
     private volatile boolean recording = false;
@@ -104,8 +132,10 @@ public class MainActivity extends Activity {
                 if (result.status == 401) {
                     token = "";
                     prefs.edit().remove(KEY_TOKEN).apply();
+                    stopResponseStream();
                     ui(() -> {
                         setStatus("Pairing expired. Enter the new code from the PC and press Pair.");
+                        setResponseState("Pairing expired");
                         sendButton.setEnabled(true);
                     });
                     return;
@@ -124,6 +154,8 @@ public class MainActivity extends Activity {
         window.setStatusBarColor(Color.parseColor("#0F172A"));
         window.setNavigationBarColor(Color.parseColor("#0F172A"));
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        createResponseChannel();
         baseUrl = prefs.getString(KEY_URL, "");
         token = prefs.getString(KEY_TOKEN, "");
         buildUi();
@@ -134,6 +166,7 @@ public class MainActivity extends Activity {
             startPolling();
         } else {
             setStatus("Not paired. Enter the PC address and pairing code from Settings > Behaviour > Phone access.");
+            if (responseStateText != null) responseStateText.setText("Not connected");
         }
         if (prefs.getBoolean("floating_enabled", false)
                 && Settings.canDrawOverlays(this)
@@ -144,6 +177,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
+        pageScroll = scroll;
         scroll.setBackgroundColor(COLOR_BG);
         scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
@@ -152,6 +186,8 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(COLOR_BG);
         scroll.addView(root);
         setContentView(scroll);
+        scroll.setFocusableInTouchMode(true);
+        scroll.requestFocus();
 
         TextView title = text("Freefall Remote", 26, COLOR_INK, true);
         root.addView(title);
@@ -160,6 +196,60 @@ public class MainActivity extends Activity {
 
         statusText = text("Starting...", 14, COLOR_BLUE, true);
         addWithTop(root, statusText, 16);
+
+        LinearLayout responseCard = new LinearLayout(this);
+        responseCard.setOrientation(LinearLayout.VERTICAL);
+        responseCard.setPadding(dp(14), dp(14), dp(14), dp(12));
+        responseCard.setBackground(roundedBox(COLOR_CARD, 16, Color.parseColor("#E2E8F0")));
+        LinearLayout responseHeader = new LinearLayout(this);
+        responseHeader.setOrientation(LinearLayout.HORIZONTAL);
+        responseHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView responseTitle = text("LIVE RESPONSE", 12, COLOR_MUTED, true);
+        responseTitle.setLetterSpacing(0.08f);
+        responseHeader.addView(responseTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        responseStateText = text("Connecting...", 12, COLOR_BLUE, false);
+        responseHeader.addView(responseStateText);
+        responseCard.addView(responseHeader);
+        responseScroll = new ScrollView(this);
+        responseScroll.setFillViewport(true);
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(176));
+        scrollParams.topMargin = dp(8);
+        responseCard.addView(responseScroll, scrollParams);
+        responseList = new LinearLayout(this);
+        responseList.setOrientation(LinearLayout.VERTICAL);
+        responseList.setPadding(0, dp(2), 0, dp(4));
+        responseEmpty = text("Replies from Freefall will appear here.", 13, COLOR_MUTED, false);
+        responseEmpty.setPadding(dp(2), dp(6), dp(2), dp(6));
+        responseList.addView(responseEmpty);
+        responseScroll.addView(responseList, new ScrollView.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        View responseDivider = new View(this);
+        responseDivider.setBackgroundColor(Color.parseColor("#E2E8F0"));
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dividerParams.topMargin = dp(10);
+        dividerParams.bottomMargin = dp(10);
+        responseCard.addView(responseDivider, dividerParams);
+        LinearLayout fastRow = new LinearLayout(this);
+        fastRow.setOrientation(LinearLayout.HORIZONTAL);
+        fastRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView fastLabel = text("Fast mode on PC", 14, COLOR_INK, false);
+        fastRow.addView(fastLabel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        fastModeSwitch = new Switch(this);
+        fastModeSwitch.setText("");
+        fastModeSwitch.setContentDescription("Fast mode on the PC");
+        fastModeSwitch.setEnabled(false);
+        fastModeSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (settingFastMode) return;
+            changeFastMode(isChecked);
+        });
+        fastRow.addView(fastModeSwitch);
+        responseCard.addView(fastRow);
+        addWithTop(responseCard, hint("Local safety checks and lighter frames. Changing this restarts the PC brain."), 2);
+        addWithTop(root, responseCard, 16);
 
         root.addView(section("FLOATING TALK BUTTON"));
         floatingButton = button("Show floating talk button", COLOR_BLUE, Color.WHITE);
@@ -227,6 +317,7 @@ public class MainActivity extends Activity {
                 12, COLOR_MUTED, false
         );
         addWithTop(root, footer, 20);
+        scroll.post(() -> scroll.scrollTo(0, 0));
     }
 
     private TextView text(String value, float size, int color, boolean bold) {
@@ -308,7 +399,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         updateFloatingButton();
+        if (hasConnection()) {
+            startPolling();
+            if (!responseStreamOn) startResponseStream();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        super.onPause();
     }
 
     private void updateFloatingButton() {
@@ -431,6 +533,9 @@ public class MainActivity extends Activity {
                         pairButton.setEnabled(true);
                         codeInput.setText("");
                         setStatus("Paired. Connecting...");
+                        responseFeedId = "";
+                        responseLastId = 0;
+                        restartResponseStream();
                         startPolling();
                     });
                 } else {
@@ -536,6 +641,269 @@ public class MainActivity extends Activity {
         return token != null && !token.isEmpty() && baseUrl != null && !baseUrl.isEmpty();
     }
 
+    private GradientDrawable roundedBox(int fill, int radiusDp, int strokeColor) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) shape.setStroke(dp(1), strokeColor);
+        return shape;
+    }
+
+    private void setResponseState(String message) {
+        if (responseStateText != null) responseStateText.setText(message);
+    }
+
+    private void createResponseChannel() {
+        if (Build.VERSION.SDK_INT >= 26 && notificationManager != null) {
+            NotificationChannel channel = new NotificationChannel(
+                    RESPONSE_CHANNEL_ID, "Freefall replies", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("Answers from Freefall while you are away from the PC");
+            notificationManager.createNotificationChannel(channel);
+        }
+    }
+
+    private void postResponseNotification(String text) {
+        if (notificationManager == null) return;
+        try {
+            Intent open = new Intent(this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pending = PendingIntent.getActivity(
+                    this, 2, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, RESPONSE_CHANNEL_ID)
+                    : new Notification.Builder(this);
+            String shortText = text.length() > 240 ? text.substring(0, 239) + "..." : text;
+            Notification notification = builder
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("Freefall")
+                    .setContentText(shortText)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .build();
+            notificationManager.notify(RESPONSE_NOTIFICATION_ID, notification);
+        } catch (Exception ignored) {
+            // A reply notification must never kill the stream.
+        }
+    }
+
+    private void addResponseEvent(String kind, String text) {
+        if (responseList == null || destroyed) return;
+        if (responseEmpty != null) {
+            responseList.removeView(responseEmpty);
+            responseEmpty = null;
+        }
+        String clean = text == null ? "" : text.trim();
+        TextView bubble = new TextView(this);
+        if (kind.equals("task")) {
+            bubble.setText("You\n" + clean);
+            bubble.setTextColor(COLOR_INK);
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            bubble.setTypeface(Typeface.DEFAULT_BOLD);
+            bubble.setBackground(roundedBox(Color.parseColor("#F1F5F9"), 10, 0));
+        } else if (kind.equals("status")) {
+            bubble.setText(clean);
+            bubble.setTextColor(COLOR_MUTED);
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            bubble.setBackground(null);
+        } else {
+            bubble.setText("Freefall\n" + clean);
+            bubble.setTextColor(COLOR_INK);
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            bubble.setBackground(roundedBox(Color.parseColor("#EFF6FF"), 12, 0));
+        }
+        bubble.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bubble.setLineSpacing(0f, 1.15f);
+        bubble.setTextIsSelectable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        int pageY = pageScroll == null ? 0 : pageScroll.getScrollY();
+        responseList.addView(bubble, lp);
+        while (responseList.getChildCount() > 60) responseList.removeViewAt(0);
+        if (responseScroll != null) {
+            // Scroll only the inner reply list. fullScroll() can propagate a
+            // nested scroll to the outer page and jump the task form away.
+            responseScroll.post(() -> {
+                responseScroll.scrollTo(0, responseList.getHeight());
+                if (pageScroll != null) pageScroll.scrollTo(0, pageY);
+            });
+        }
+    }
+
+    private void handleResponseEvent(String data) {
+        try {
+            JSONObject event = new JSONObject(data);
+            int id = event.optInt("id", 0);
+            String feed = event.optString("feed", "");
+            if (!feed.isEmpty()) responseFeedId = feed;
+            if (id > 0) responseLastId = id;
+            String kind = event.optString("kind", "reply");
+            String text = event.optString("text", "");
+            if (text.isEmpty()) return;
+            boolean notify = kind.equals("reply") && !activityResumed;
+            ui(() -> addResponseEvent(kind, text));
+            if (notify) postResponseNotification(text);
+        } catch (Exception ignored) {
+            // Ignore malformed stream frames, keep the connection alive.
+        }
+    }
+
+    private void startResponseStream() {
+        if (!hasConnection() || destroyed) return;
+        synchronized (responseLock) {
+            responseStreamOn = true;
+            responseGeneration++;
+            final long generation = responseGeneration;
+            responseThread = new Thread(() -> responseLoop(generation), "freefall-response-stream");
+            responseThread.start();
+        }
+        ui(() -> setResponseState("Connecting..."));
+    }
+
+    private void stopResponseStream() {
+        final HttpURLConnection connection;
+        synchronized (responseLock) {
+            responseStreamOn = false;
+            responseGeneration++;
+            connection = responseConnection;
+            responseConnection = null;
+            responseThread = null;
+        }
+        if (connection != null) {
+            try {
+                connection.disconnect();
+            } catch (Exception ignored) {
+                // Already closed.
+            }
+        }
+    }
+
+    private void restartResponseStream() {
+        stopResponseStream();
+        startResponseStream();
+    }
+
+    private void responseLoop(long generation) {
+        while (!destroyed && responseStreamOn && generation == responseGeneration) {
+            HttpURLConnection connection = null;
+            try {
+                String base = baseUrl;
+                String auth = token;
+                if (base == null || base.isEmpty() || auth == null || auth.isEmpty()) break;
+                String query = "/api/events?since=" + responseLastId;
+                if (!responseFeedId.isEmpty()) {
+                    query += "&feed=" + URLEncoder.encode(responseFeedId, "UTF-8");
+                }
+                connection = (HttpURLConnection) new URL(base + query).openConnection();
+                responseConnection = connection;
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(0);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Authorization", "Bearer " + auth);
+                connection.setRequestProperty("Accept", "text/event-stream");
+                connection.setRequestProperty("Cache-Control", "no-cache");
+                int status = connection.getResponseCode();
+                if (status == 401) {
+                    ui(() -> {
+                        setResponseState("Pairing expired");
+                        setStatus("Pairing expired. Pair again.");
+                    });
+                    break;
+                }
+                if (status != 200) throw new IOException("HTTP " + status);
+                ui(() -> setResponseState("Live"));
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String data = null;
+                    String line;
+                    while (!destroyed && responseStreamOn && generation == responseGeneration
+                            && (line = reader.readLine()) != null) {
+                        if (line.startsWith("data:")) {
+                            data = line.substring(5).trim();
+                        } else if (line.isEmpty() && data != null) {
+                            handleResponseEvent(data);
+                            data = null;
+                        }
+                    }
+                }
+            } catch (Exception exc) {
+                // Reconnect below; the status line reports the slow path.
+            } finally {
+                if (connection != null) {
+                    try {
+                        connection.disconnect();
+                    } catch (Exception ignored) {
+                        // Already closed.
+                    }
+                }
+                if (responseConnection == connection) responseConnection = null;
+            }
+            if (destroyed || !responseStreamOn || generation != responseGeneration) break;
+            ui(() -> setResponseState("Reconnecting..."));
+            try {
+                Thread.sleep(1600);
+            } catch (InterruptedException exc) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+    }
+
+    private void changeFastMode(boolean enabled) {
+        if (!hasConnection() || fastModeChanging) {
+            revertFastMode(enabled);
+            return;
+        }
+        fastModeChanging = true;
+        if (fastModeSwitch != null) fastModeSwitch.setEnabled(false);
+        setStatus("Changing fast mode...");
+        io.execute(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("enabled", enabled);
+                ApiResult result = request("POST", "/api/fast_mode",
+                        payload.toString().getBytes(StandardCharsets.UTF_8), "application/json");
+                JSONObject response = result.body.isEmpty() ? new JSONObject() : new JSONObject(result.body);
+                boolean ok = result.status == 200 && response.optBoolean("ok");
+                if (!ok) {
+                    final String error = errorFrom(result.body, result.status);
+                    ui(() -> {
+                        fastModeChanging = false;
+                        revertFastMode(enabled);
+                        setStatus("Fast mode failed: " + error);
+                    });
+                } else {
+                    final boolean restarting = response.optBoolean("restarting");
+                    ui(() -> {
+                        fastModeChanging = false;
+                        if (fastModeSwitch != null) fastModeSwitch.setEnabled(!busy);
+                        setStatus("Fast mode " + (enabled ? "on" : "off")
+                                + (restarting ? ". Restarting the PC brain..." : "."));
+                        startPolling();
+                    });
+                }
+            } catch (Exception exc) {
+                ui(() -> {
+                    fastModeChanging = false;
+                    revertFastMode(enabled);
+                    setStatus("Fast mode error: " + exc.getMessage());
+                });
+            }
+        });
+    }
+
+    private void revertFastMode(boolean attempted) {
+        if (fastModeSwitch != null) {
+            settingFastMode = true;
+            fastModeSwitch.setChecked(!attempted);
+            settingFastMode = false;
+            fastModeSwitch.setEnabled(hasConnection() && !busy);
+        }
+    }
+
     private void applyState(ApiResult result) {
         if (result.status != 200) {
             setStatus("PC error: " + errorFrom(result.body, result.status));
@@ -558,6 +926,15 @@ public class MainActivity extends Activity {
             }
             setStatus(status);
             sendButton.setText(busy ? "Send correction" : "Send task");
+            if (fastModeSwitch != null && !fastModeChanging) {
+                boolean hasFastMode = state.has("fast_mode");
+                if (hasFastMode) {
+                    settingFastMode = true;
+                    fastModeSwitch.setChecked(state.optBoolean("fast_mode", false));
+                    settingFastMode = false;
+                }
+                fastModeSwitch.setEnabled(hasFastMode && !busy);
+            }
             JSONArray history = state.optJSONArray("history");
             if (history == null || history.length() == 0) {
                 historyText.setText("No activity yet.");
@@ -782,6 +1159,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        stopResponseStream();
         handler.removeCallbacksAndMessages(null);
         synchronized (recordLock) {
             recording = false;

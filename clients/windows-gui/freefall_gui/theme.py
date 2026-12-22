@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
 
@@ -19,6 +19,7 @@ class Palette:
     accent_soft = "#fff1ec"
     green = "#22a861"
     amber = "#f59e0b"
+    amber_dark = "#b45309"
     red = "#e5484d"
     blue = "#3b82f6"
     white = "#ffffff"
@@ -54,6 +55,55 @@ QWidget {{
 QDialog {{
     background: {Palette.surface};
 }}
+QDialog#SettingsDialog {{
+    background: #f6f7f9;
+}}
+QWidget#SettingsPage {{
+    background: #f6f7f9;
+}}
+QScrollArea#SettingsScroll {{
+    background: #f6f7f9;
+    border: none;
+}}
+QScrollArea#SettingsScroll > QWidget > QWidget {{
+    background: #f6f7f9;
+}}
+QFrame#SettingsCard {{
+    background: {Palette.white};
+    border: 1px solid #e4e7ec;
+    border-radius: 14px;
+}}
+QDialog#SettingsDialog QLabel#Title {{
+    color: #101828;
+    font-size: 16pt;
+    font-weight: 700;
+}}
+QDialog#SettingsDialog QLabel#Subtitle {{
+    color: {Palette.ink2};
+    font-size: 9.5pt;
+}}
+QLabel#CardSection {{
+    color: #667085;
+    font-size: 8.5pt;
+    font-weight: 700;
+    padding-top: 2px;
+    padding-bottom: 2px;
+}}
+QFrame#SettingsFooter {{
+    border-top: 1px solid #e4e7ec;
+    padding-top: 12px;
+}}
+QDialog#SettingsDialog QLineEdit, QDialog#SettingsDialog QComboBox,
+QDialog#SettingsDialog QSpinBox {{
+    background: {Palette.white};
+    border: 1px solid #dfe3e9;
+    border-radius: 10px;
+    padding: 7px 10px;
+}}
+QDialog#SettingsDialog QLineEdit:focus, QDialog#SettingsDialog QComboBox:focus,
+QDialog#SettingsDialog QSpinBox:focus {{
+    border: 1px solid {Palette.accent};
+}}
 QLabel#Title {{
     font-size: 15pt;
     font-weight: 600;
@@ -62,7 +112,7 @@ QLabel#Subtitle, QLabel#Muted {{
     color: {Palette.ink2};
 }}
 QLabel#Hint {{
-    color: {Palette.ink3};
+    color: {Palette.ink2};
     font-size: 8.5pt;
 }}
 QLabel#Section {{
@@ -114,6 +164,22 @@ QPushButton#Primary {{
     background: {Palette.accent};
     color: {Palette.white};
     font-weight: 600;
+}}
+QDialog#SettingsDialog QPushButton#Primary {{
+    min-width: 84px;
+    min-height: 34px;
+    padding: 8px 16px;
+}}
+QDialog#SettingsDialog QPushButton#Secondary {{
+    background: {Palette.white};
+    border: 1px solid #dfe3e9;
+    color: #344054;
+    min-width: 84px;
+    min-height: 34px;
+    padding: 8px 16px;
+}}
+QDialog#SettingsDialog QPushButton#Secondary:hover {{
+    background: #f3f4f6;
 }}
 QPushButton#Primary:hover {{
     background: {Palette.accent_dark};
@@ -383,6 +449,20 @@ QProgressBar::chunk {{
 def apply_theme(app: QApplication) -> None:
     app.setStyle("Fusion")
     app.setFont(ui_font(10))
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(Palette.surface))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(Palette.ink))
+    palette.setColor(QPalette.ColorRole.Base, QColor(Palette.white))
+    palette.setColor(QPalette.ColorRole.AlternateBase, QColor(Palette.sunken))
+    palette.setColor(QPalette.ColorRole.Text, QColor(Palette.ink))
+    palette.setColor(QPalette.ColorRole.Button, QColor(Palette.surface))
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor(Palette.ink))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(Palette.ink))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(Palette.white))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(Palette.accent))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(Palette.white))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(Palette.ink3))
+    app.setPalette(palette)
     app.setStyleSheet(STYLESHEET)
 
 

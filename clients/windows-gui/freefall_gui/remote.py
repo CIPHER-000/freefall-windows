@@ -14,8 +14,11 @@ import logging
 import queue
 import threading
 import time
+import uuid
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, Callable
+from urllib.parse import parse_qs, urlparse
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -30,6 +33,48 @@ MAX_BODY = 12 * 1024 * 1024
 MAX_TEXT = 20000
 PAIR_WINDOW_S = 300.0
 PAIR_FAILURES = 8
+
+
+class ResponseFeed:
+    """Thread-safe, bounded stream of agent messages for the phone."""
+
+    def __init__(self, limit: int = 120) -> None:
+        self._events: deque[dict[str, Any]] = deque(maxlen=limit)
+        self._next = 1
+        self._cond = threading.Condition()
+
+    def publish(self, kind: str, text: str, task: str = "", label: str = "") -> dict[str, Any] | None:
+        text = str(text or "").strip()
+        if not text:
+            return None
+        text = text[:12000]
+        with self._cond:
+            event: dict[str, Any] = {
+                "id": self._next,
+                "at": time.time(),
+                "kind": kind,
+                "text": text,
+            }
+            if task:
+                event["task"] = str(task)[:4000]
+            if label:
+                event["label"] = label
+            self._next += 1
+            self._events.append(event)
+            self._cond.notify_all()
+            return event
+
+    def since(self, after: int) -> list[dict[str, Any]]:
+        with self._cond:
+            return [event for event in self._events if int(event["id"]) > after]
+
+    def wait(self, timeout: float = 1.0) -> None:
+        with self._cond:
+            self._cond.wait(timeout)
+
+    def wake(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
 
 
 class PhoneServer(QObject):
@@ -51,6 +96,9 @@ class PhoneServer(QObject):
         self._pair_lock = threading.Lock()
         self._token = ""
         self._code = ""
+        self._feed = ResponseFeed()
+        self._feed_id = uuid.uuid4().hex
+        self._closed = threading.Event()
         self._pump = QTimer(self)
         self._pump.setInterval(20)
         self._pump.timeout.connect(self._drain)
@@ -58,6 +106,7 @@ class PhoneServer(QObject):
 
     def start(self) -> None:
         self.stop()
+        self._closed = threading.Event()
         settings = self.controller.settings
         if not settings.phone_access:
             return
@@ -75,6 +124,8 @@ class PhoneServer(QObject):
         LOG.info("phone server listening on 127.0.0.1:%s", settings.phone_port)
 
     def stop(self) -> None:
+        self._closed.set()
+        self._feed.wake()
         httpd = self._httpd
         self._httpd = None
         if httpd is not None:
@@ -90,6 +141,9 @@ class PhoneServer(QObject):
         self._thread = None
         if thread is not None and thread.is_alive() and thread is not threading.current_thread():
             thread.join(timeout=2.0)
+
+    def publish_response(self, kind: str, text: str, task: str = "", label: str = "") -> None:
+        self._feed.publish(kind, text, task=task, label=label)
 
     def _drain(self) -> None:
         while True:
@@ -166,8 +220,58 @@ class PhoneServer(QObject):
                     raise ValueError("request body is empty or too large")
                 return self.rfile.read(length)
 
+            def _stream_events(self) -> None:
+                closed = owner._closed
+                query = parse_qs(urlparse(self.path).query)
+                try:
+                    since = max(0, int((query.get("since") or ["0"])[0]))
+                except (TypeError, ValueError):
+                    since = 0
+                if (query.get("feed") or [""])[0] != owner._feed_id:
+                    since = 0
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-transform")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                last_ping = time.monotonic()
+                try:
+                    self.wfile.write(b"retry: 1500\n\n")
+                    self.wfile.flush()
+                    while not closed.is_set():
+                        events = owner._feed.since(since)
+                        for event in events:
+                            payload = dict(event)
+                            payload["feed"] = owner._feed_id
+                            line = json.dumps(payload, ensure_ascii=False)
+                            self.wfile.write(
+                                f"id: {event['id']}\ndata: {line}\n\n".encode("utf-8")
+                            )
+                            since = int(event["id"])
+                        if events:
+                            self.wfile.flush()
+                            last_ping = time.monotonic()
+                        else:
+                            owner._feed.wait(1.0)
+                            if time.monotonic() - last_ping >= 15.0:
+                                self.wfile.write(b": ping\n\n")
+                                self.wfile.flush()
+                                last_ping = time.monotonic()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    self.close_connection = True
+
             def do_GET(self) -> None:  # noqa: N802
-                if self.path.split("?", 1)[0].rstrip("/") != "/api/state":
+                path = urlparse(self.path).path.rstrip("/")
+                if path == "/api/events":
+                    if not self._authorized():
+                        self._send(401, {"ok": False, "error": "pair the phone first"})
+                        return
+                    self._stream_events()
+                    return
+                if path != "/api/state":
                     self._send(404, {"ok": False, "error": "not found"})
                     return
                 if not self._authorized():
@@ -253,6 +357,21 @@ class PhoneServer(QObject):
                         self._send(500, {"ok": False, "error": str(exc)})
                         return
                     self._send(200, result)
+                    return
+                if path == "/api/fast_mode":
+                    try:
+                        data = json.loads(self._body().decode("utf-8"))
+                        enabled = bool(data.get("enabled"))
+                    except (ValueError, UnicodeDecodeError):
+                        self._send(400, {"ok": False, "error": "send fast mode as JSON"})
+                        return
+                    try:
+                        result = owner.call_ui(owner.controller.remote_set_fast_mode, enabled)
+                    except Exception as exc:  # noqa: BLE001
+                        self._send(500, {"ok": False, "error": str(exc)})
+                        return
+                    status = 200 if result.get("ok") else 409
+                    self._send(status, result)
                     return
                 self._send(404, {"ok": False, "error": "not found"})
 
