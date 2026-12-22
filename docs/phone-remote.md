@@ -1,0 +1,138 @@
+# Freefall Phone Remote
+
+Freefall can be driven from an Android phone while the computer-use work stays
+on the PC. The phone sends **text or voice tasks**, can **correct a running
+task**, shows **current status and recent history**, and can **stop** the task.
+The PC still captures the screen, calls the model, and controls the mouse and
+keyboard.
+
+The client is a native Android app. It talks to a small server inside the
+Windows tray app. That server listens only on `127.0.0.1`; a private Tailscale
+tunnel is used for access away from home. No router port-forwarding is needed.
+
+Demo: [phone-remote-demo.mp4](media/phone-remote-demo.mp4) — a task sent from an
+Android phone was typed into Notepad on the PC by Freefall.
+
+## What you need
+
+- Freefall for Windows 0.4.0.0 or newer.
+- Android 8.0 or newer for the phone app.
+- Tailscale installed and signed in on the PC and the phone, using the same
+  tailnet account.
+- A DeepSeek key on the PC for spoken tasks.
+
+## 1. Turn on the PC phone server
+
+In Freefall on the PC open **Settings > Behaviour > Phone access** and enable
+it. The server starts on `127.0.0.1:8787`. Note the port and the **pairing
+code**. Treat the code like a password.
+
+The server is reached by the phone through one of these two private paths:
+
+### Option A: direct Tailscale address (no Tailscale Serve setup)
+
+Run the included helper from an **Administrator** PowerShell on the PC:
+
+```powershell
+clients\android-remote\scripts\enable-tailnet-access.ps1
+```
+
+It forwards the loopback port only on the PC's Tailscale IPv4 address and
+opens the Windows firewall only to Tailscale's `100.64.0.0/10` range. It prints
+the URL to enter in the phone app, usually
+`http://100.x.y.z:8787`.
+
+To do it manually:
+
+```powershell
+$ip = (tailscale ip -4 | Select-Object -First 1).Trim()
+netsh interface portproxy add v4tov4 listenaddress=$ip listenport=8787 connectaddress=127.0.0.1 connectport=8787
+New-NetFirewallRule -DisplayName "Freefall phone remote (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress 100.64.0.0/10 -Action Allow
+```
+
+Traffic on this path is HTTP inside Tailscale's encrypted WireGuard tunnel.
+It is only reachable by devices on the tailnet.
+
+### Option B: Tailscale Serve (HTTPS)
+
+Enable Tailscale Serve for your tailnet when prompted in the Tailscale admin
+console, then run from an **Administrator** terminal:
+
+```powershell
+tailscale serve --bg 8787
+```
+
+Use the address shown by `tailscale serve status`, usually
+`https://<pc>.<tailnet>.ts.net`. This gives the phone a trusted HTTPS URL and
+keeps the listener on loopback.
+
+Do **not** forward port 8787 from your router.
+
+## 2. Install the Android app
+
+Download the APK from the
+[latest release](https://github.com/CIPHER-000/freefall/releases/latest), or
+install it over USB debugging:
+
+```powershell
+adb install -r -g Freefall-Remote-Android-0.1.0.apk
+```
+
+`-g` grants the microphone permission at install time. On the phone, allow
+installation from the browser or file manager if Android asks.
+
+Build from source is documented in
+[`clients/android-remote/README.md`](../clients/android-remote/README.md).
+
+## 3. Pair once
+
+1. Open **Freefall Remote** on the phone.
+2. Enter the address from step 1.
+3. Enter the pairing code from the PC settings.
+4. Press **Pair phone**.
+
+The phone stores the long-lived token. If you press **Reset pairing** on the PC,
+the code and token change and every paired phone must pair again.
+
+## 4. Control Freefall from the phone
+
+| Control | What it does |
+|---|---|
+| **Send task** | Sends the text as a task to the PC. The PC's current mode (Drive, Guide, etc.) is used. |
+| **Hold to talk** | Records 16 kHz mono audio. Release to send it to the PC for DeepSeek speech-to-text, then the transcript becomes the task or correction. |
+| While a task is running, **Send task** highlights **Send correction** | Stops the current run and re-plans from the current screen using the original task plus your correction. |
+| **Stop task** | Stops the running task. |
+| **Recent** | Shows status and the last few tasks with DONE / FAILED / STOPPED, error text and duration. |
+| **Ready / Working** | Polls the PC every 1.5 seconds; “Ready” means the PC brain is up. |
+
+The phone is a remote control, not a screen viewer: the PC still does the
+screen capture and the mouse/keyboard work.
+
+## Security
+
+- The PC server binds to `127.0.0.1` only.
+- Every endpoint except pairing requires the token returned by pairing.
+- Wrong pairing codes are rate-limited.
+- Access from another network requires the phone to be connected to Tailscale.
+- Prefer HTTPS via Tailscale Serve when possible; the direct Tailscale-IP path
+  is encrypted by Tailscale but still uses HTTP.
+- Reset the pairing code if a phone is lost. Do not expose port 8787 publicly.
+
+## Troubleshooting
+
+- **Connection error / timeout** — on the phone, confirm Tailscale is connected
+  (the VPN key in the status bar), and on the PC confirm `tailscale status`
+  shows the phone online. Confirm the Freefall tray app is running and phone
+  access is enabled. From the phone's network, ping the PC's Tailscale IP.
+- **Pairing failed** — re-check the code in Settings > Behaviour > Phone
+  access. After repeated wrong attempts pairing is locked briefly.
+- **Voice failed** — check the microphone permission and confirm the PC has a
+  `DEEPSEEK_API_KEY` saved. A very short recording is rejected.
+- **URL stopped working after a reinstall/network change** — re-run
+  `enable-tailnet-access.ps1`, or use the HTTPS Tailscale Serve address.
+- **Pairing expired** — the PC pairing was reset; pair again with the new code.
+
+## Release history
+
+- **0.4.0.0** — paired phone server, native Android client, pairing reset,
+  authenticated status/text/voice/correction/stop API, Tailscale instructions.

@@ -158,6 +158,9 @@ It can send text or spoken tasks, send a correction while a task is running,
 show recent history, and stop the task. Screen capture and computer control
 remain on the PC.
 
+The complete setup, controls, security notes and troubleshooting guide is
+[`docs/phone-remote.md`](../../docs/phone-remote.md).
+
 1. In **Settings > Behaviour > Phone access**, enable phone access. The server
    listens only on `127.0.0.1`; note the port (default `8787`) and pairing code.
 2. Install Tailscale on this PC and on the phone and sign in to the same

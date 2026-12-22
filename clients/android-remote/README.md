@@ -33,6 +33,14 @@ The APK is written to `app\build\outputs\apk\release\app-release.apk`. It is
 signed with this machine's Android debug key for sideloading; `assembleDebug`
 produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 
+Install it over USB debugging:
+
+```powershell
+adb install -r -g Freefall-Remote-Android-0.1.0.apk
+```
+
+`-g` grants the microphone permission at install time.
+
 ## Connect
 
 1. On the PC, open Freefall **Settings > Behaviour > Phone access**. Enable it,
@@ -51,12 +59,13 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
    server reachable on the PC's Tailscale IP only. For example, on the PC:
 
    ```powershell
-   netsh interface portproxy add v4tov4 listenaddress=<pc-tailscale-ip> listenport=8787 connectaddress=127.0.0.1 connectport=8787
-   New-NetFirewallRule -DisplayName "Freefall phone remote (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress 100.64.0.0/10 -Action Allow
+   clients\android-remote\scripts\enable-tailnet-access.ps1
    ```
 
-   Then use `http://<pc-tailscale-ip>:8787`. This is still inside Tailscale's
-   encrypted tunnel, but prefer the HTTPS Serve address when available.
+   Run that from an Administrator PowerShell. It prints the URL, usually
+   `http://100.x.y.z:8787`, and restricts the firewall to `100.64.0.0/10`.
+   This is still inside Tailscale's encrypted tunnel, but prefer the HTTPS
+   Serve address when available.
 4. Install the APK on the phone. Enter the address and pairing code, then press
    **Pair phone**.
 5. Type a task or hold **Hold to talk**. While a task is running, sending a
@@ -84,3 +93,8 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 - `AndroidManifest.xml` — internet and microphone permissions.
 - `app/build.gradle` — Android application module (Java, no third-party
   dependencies).
+- `scripts/enable-tailnet-access.ps1` — administrator helper for the direct
+  Tailscale-IP path.
+
+See the [phone remote guide](../../docs/phone-remote.md) for full setup,
+controls, security and troubleshooting.
