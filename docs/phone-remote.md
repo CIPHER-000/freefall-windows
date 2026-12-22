@@ -71,7 +71,7 @@ Do **not** forward port 8787 from your router.
 ## 2. Install the Android app
 
 Download the APK from the
-[latest release](https://github.com/CIPHER-000/freefall/releases/latest), or
+[latest release](https://github.com/CIPHER-000/freefall-windows/releases/latest), or
 install it over USB debugging:
 
 ```powershell

@@ -62,4 +62,4 @@ Notes
 - The Windows binaries are not code-signed; SmartScreen may ask for confirmation.
 - Upstream license and copyright: see LICENSE.txt. Upstream project:
   https://github.com/walidboulanouar/freefall
-- Source and build instructions: https://github.com/CIPHER-000/freefall
+ - Source and build instructions: https://github.com/CIPHER-000/freefall-windows
