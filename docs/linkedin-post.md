@@ -19,7 +19,13 @@ What went into this build:
 
 Demo attached: a task typed on my Android phone being executed in Notepad on my PC. It is a real-time excerpt from the session.
 
-Install: Freefall for Windows and the Android APK are in the release. Enable Phone access, pair once, and keep Tailscale connected on both devices. The full setup/control guide is in the repo.
+Install: Freefall for Windows and the Android APK are in the release:
+https://github.com/CIPHER-000/freefall/releases/tag/windows-v0.4.0.0
+
+Setup and controls:
+https://github.com/CIPHER-000/freefall/blob/main/docs/phone-remote.md
+
+Enable Phone access, pair once, and keep Tailscale connected on both devices.
 
 Built on the open-source Freefall project by Walid Boulanouar. If you're shipping computer-use agents, I'd love to compare notes on what you'd add next.
 
@@ -38,6 +44,6 @@ Freefall now runs as a Windows tray app, and I built a native Android client for
 
 Demo attached: a task typed on my phone, executed in Notepad on my PC.
 
-Setup guide and install: [repo link]
+Setup guide and install: https://github.com/CIPHER-000/freefall
 
 #Freefall #AIAgents #ComputerUse #Android #Tailscale #OpenSource
