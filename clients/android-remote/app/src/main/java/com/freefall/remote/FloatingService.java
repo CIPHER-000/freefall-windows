@@ -362,6 +362,11 @@ public class FloatingService extends Service {
             toast("Pair Freefall on the PC first.");
             return;
         }
+        String resolved = PortFallback.resolvePreferred(baseUrl);
+        if (!resolved.equals(baseUrl)) {
+            baseUrl = resolved;
+            prefs.edit().putString("base_url", baseUrl).apply();
+        }
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(baseUrl + "/api/voice").openConnection();

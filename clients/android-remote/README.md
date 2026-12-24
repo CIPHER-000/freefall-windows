@@ -40,7 +40,7 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 Install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.0.apk
+adb install -r -g Freefall-Remote-Android-0.3.1.apk
 ```
 
 `-g` grants the microphone permission at install time.
@@ -71,6 +71,10 @@ adb install -r -g Freefall-Remote-Android-0.3.0.apk
    `http://100.x.y.z:8788`. The firewall rule allows only `100.64.0.0/10`;
    keep Windows Firewall enabled. This is still inside Tailscale's encrypted
    tunnel, but prefer the HTTPS Serve address when available.
+   Android Remote 0.3.1 automatically uses `:8788` when a saved direct address
+   is on `:8787` and the newer helper answers; it falls back to `:8787` for PCs
+   still running the older helper. No PC CONNECTION edit is needed, and updating
+   the APK keeps the existing pairing.
 4. Install the APK on the phone. Enter the address and pairing code, then press
    **Pair phone**.
 5. Type a task or hold **Hold to talk**. While a task is running, sending a

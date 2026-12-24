@@ -76,7 +76,7 @@ Download the APK from the
 install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.0.apk
+adb install -r -g Freefall-Remote-Android-0.3.1.apk
 ```
 
 `-g` grants the microphone permission at install time. On the phone, allow
@@ -197,6 +197,10 @@ screen capture and the mouse/keyboard work.
 
 ## Release history
 
+- **0.7.0.1 / Android 0.3.1** — Android Remote automatically moves a saved
+  direct PC address from port 8787 to 8788 when the newer helper responds, and
+  falls back to 8787 for older PC setups. Existing pairings are preserved; no
+  PC CONNECTION field edit is needed.
 - **0.7.0.0 / Android 0.3.0** — named custom OpenAI-compatible API providers
   with per-provider keys and connection tests; the Tailscale access helper now
   uses a separate external port (default 8788) so its proxy can bind at boot

@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
     private volatile HttpURLConnection responseConnection;
     private Thread responseThread;
     private volatile boolean activityResumed = false;
+    private volatile boolean resolvingBaseUrl = false;
     private volatile boolean fastModeChanging = false;
     private boolean settingFastMode = false;
     private NotificationManager notificationManager;
@@ -163,7 +164,27 @@ public class MainActivity extends Activity {
         if (!baseUrl.isEmpty()) urlInput.setText(baseUrl);
         if (!token.isEmpty()) {
             setStatus("Connecting...");
-            startPolling();
+            final String loadedBase = baseUrl;
+            if (PortFallback.alternateBase(loadedBase) != null) {
+                resolvingBaseUrl = true;
+                io.execute(() -> {
+                    String resolved = PortFallback.resolvePreferred(loadedBase);
+                    if (!resolved.equals(loadedBase)) {
+                        baseUrl = resolved;
+                        prefs.edit().putString(KEY_URL, resolved).apply();
+                        ui(() -> {
+                            if (urlInput != null) urlInput.setText(resolved);
+                        });
+                    }
+                    resolvingBaseUrl = false;
+                    ui(() -> {
+                        startPolling();
+                        if (!responseStreamOn) startResponseStream();
+                    });
+                });
+            } else {
+                startPolling();
+            }
         } else {
             setStatus("Not paired. Enter the PC address and pairing code from Settings > Behaviour > Phone access.");
             if (responseStateText != null) responseStateText.setText("Not connected");
@@ -401,7 +422,7 @@ public class MainActivity extends Activity {
         super.onResume();
         activityResumed = true;
         updateFloatingButton();
-        if (hasConnection()) {
+        if (hasConnection() && !resolvingBaseUrl) {
             startPolling();
             if (!responseStreamOn) startResponseStream();
         }
@@ -507,11 +528,13 @@ public class MainActivity extends Activity {
         if (!enteredBase.startsWith("https://")) {
             setStatus("Use the HTTPS Tailscale Serve address when possible.");
         }
+        final String targetBase = enteredBase;
         baseUrl = enteredBase;
         token = "";
         pairButton.setEnabled(false);
         setStatus("Pairing...");
         io.execute(() -> {
+            baseUrl = PortFallback.resolvePreferred(targetBase);
             try {
                 JSONObject payload = new JSONObject();
                 payload.put("code", code);
@@ -532,6 +555,7 @@ public class MainActivity extends Activity {
                     ui(() -> {
                         pairButton.setEnabled(true);
                         codeInput.setText("");
+                        if (urlInput != null) urlInput.setText(baseUrl);
                         setStatus("Paired. Connecting...");
                         responseFeedId = "";
                         responseLastId = 0;
