@@ -20,6 +20,7 @@ import psutil
 from PySide6.QtCore import QObject, Signal
 
 from . import paths
+from .custom_providers import CUSTOM_PROVIDER_ID
 from .settings import Settings
 from .winenv import adopt_process, child_env
 
@@ -147,6 +148,68 @@ class Install:
         return problems
 
 
+def provider_launch_env(settings: Settings) -> dict[str, str]:
+    """Environment both the brain and the Rust client need to know the planner."""
+    env = {"FREEFALL_PROVIDER": settings.spec}
+    if settings.provider == CUSTOM_PROVIDER_ID:
+        custom = settings.active_custom_provider
+        if custom is not None:
+            # The client's disclosure reads the same override as the brain.
+            env[custom.base_url_env] = custom.base_url
+    return env
+
+
+def brain_launch(install: Install, settings: Settings, port: int, token: str) -> tuple[list[str], dict[str, str]]:
+    """Build the brain command and its non-secret launch environment.
+
+    A named custom provider is a dynamic OpenAI-compatible vendor. Its base
+    URL goes to the brain through the documented FREEFALL_<VENDOR>_BASE_URL
+    override, and --key-env names the provider's unique Windows user env var.
+    The key value itself is inherited by child_env, never put in the command.
+    """
+    url = f"ws://127.0.0.1:{port}/v1/session"
+    extra_env = {
+        "FREEFALL_OWNER_TOKEN": token,
+        "FREEFALL_OWNER_BRAIN": url,
+        **provider_launch_env(settings),
+    }
+    if settings.unlimited_turns:
+        # The brain reads this as its per-run planning budget. A large
+        # budget removes the fixed turn cap while the task time limit,
+        # repetition guard, safety gate and Esc twice still stop a run.
+        extra_env["FREEFALL_MAX_TURNS"] = "1000000"
+    # Keep the brain's own run timeout in step with the app's
+    # "Longest a task may run" setting instead of the brain's 120 s default.
+    extra_env["FREEFALL_MAX_SECONDS"] = str(max(1, int(settings.task_timeout_s)))
+    if settings.fast_mode:
+        # Skydive-style fast path: no per-action hosted decision round
+        # trip, and the client captures smaller, fresher frames.
+        extra_env["FREEFALL_MAX_EDGE"] = "1024"
+        extra_env["FREEFALL_FPS"] = "8"
+        extra_env["FREEFALL_JPEG_QUALITY"] = "60"
+    args = [
+        str(install.brain_python),
+        "-I",
+        "-B",
+        "-u",
+        "-m",
+        "freefall.cli",
+        "serve",
+        "--only-named-hosted",
+        "--provider",
+        settings.spec,
+        "--decider",
+        settings.decider_spec,
+        "--port",
+        str(port),
+    ]
+    if settings.provider == CUSTOM_PROVIDER_ID:
+        custom = settings.active_custom_provider
+        if custom is not None:
+            args.extend(["--key-env", f"{custom.id}={custom.env_var}"])
+    return args, extra_env
+
+
 class BrainManager(QObject):
     """Owns one bundled Python brain and its owner token."""
 
@@ -228,42 +291,8 @@ class BrainManager(QObject):
             self.token = token
             url = f"ws://127.0.0.1:{port}/v1/session"
             self.url = url
-            extra_env = {
-                "FREEFALL_OWNER_TOKEN": token,
-                "FREEFALL_OWNER_BRAIN": url,
-                "FREEFALL_PROVIDER": self.settings.spec,
-            }
-            if self.settings.unlimited_turns:
-                # The brain reads this as its per-run planning budget. A large
-                # budget removes the fixed turn cap while the task time limit,
-                # repetition guard, safety gate and Esc twice still stop a run.
-                extra_env["FREEFALL_MAX_TURNS"] = "1000000"
-            # Keep the brain's own run timeout in step with the app's
-            # "Longest a task may run" setting instead of the brain's 120 s default.
-            extra_env["FREEFALL_MAX_SECONDS"] = str(max(1, int(self.settings.task_timeout_s)))
-            if self.settings.fast_mode:
-                # Skydive-style fast path: no per-action hosted decision round
-                # trip, and the client captures smaller, fresher frames.
-                extra_env["FREEFALL_MAX_EDGE"] = "1024"
-                extra_env["FREEFALL_FPS"] = "8"
-                extra_env["FREEFALL_JPEG_QUALITY"] = "60"
+            args, extra_env = brain_launch(self.install, self.settings, port, token)
             env = child_env(extra_env)
-            args = [
-                str(self.install.brain_python),
-                "-I",
-                "-B",
-                "-u",
-                "-m",
-                "freefall.cli",
-                "serve",
-                "--only-named-hosted",
-                "--provider",
-                self.settings.spec,
-                "--decider",
-                self.settings.decider_spec,
-                "--port",
-                str(port),
-            ]
             process = subprocess.Popen(
                 args,
                 env=env,
@@ -443,7 +472,7 @@ class TaskRunner(QObject):
             {
                 "FREEFALL_OWNER_TOKEN": token,
                 "FREEFALL_OWNER_BRAIN": brain_url,
-                "FREEFALL_PROVIDER": settings.spec,
+                **provider_launch_env(settings),
             }
         )
         if extra_env:

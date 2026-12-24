@@ -60,16 +60,17 @@ adb install -r -g Freefall-Remote-Android-0.3.0.apk
    Use the HTTPS address shown by `tailscale serve status`, for example
    `https://my-pc.tailnet-name.ts.net`.
    If Serve is not enabled on your tailnet, you can instead make the loopback
-   server reachable on the PC's Tailscale IP only. For example, on the PC:
+   server reachable from devices on the tailnet. For example, on the PC:
 
    ```powershell
    clients\android-remote\scripts\enable-tailnet-access.ps1
    ```
 
-   Run that from an Administrator PowerShell. It prints the URL, usually
-   `http://100.x.y.z:8787`, and restricts the firewall to `100.64.0.0/10`.
-   This is still inside Tailscale's encrypted tunnel, but prefer the HTTPS
-   Serve address when available.
+   Run that from an Administrator PowerShell. It exposes the local server on
+   an external port (default `8788`) and prints the URL, usually
+   `http://100.x.y.z:8788`. The firewall rule allows only `100.64.0.0/10`;
+   keep Windows Firewall enabled. This is still inside Tailscale's encrypted
+   tunnel, but prefer the HTTPS Serve address when available.
 4. Install the APK on the phone. Enter the address and pairing code, then press
    **Pair phone**.
 5. Type a task or hold **Hold to talk**. While a task is running, sending a

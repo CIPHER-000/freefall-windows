@@ -7,8 +7,10 @@ import os
 import secrets
 import tempfile
 from dataclasses import asdict, dataclass, field
+from typing import Iterable
 
 from . import paths
+from .custom_providers import CUSTOM_PROVIDER_ID, CustomProvider, normalize_custom_providers
 from .winenv import read_user_env
 
 PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -34,6 +36,7 @@ PROVIDERS: tuple[Provider, ...] = (
     Provider("anthropic", "Anthropic", "ANTHROPIC_API_KEY", "claude-haiku-5-5"),
     Provider("gemini", "Google Gemini", "GEMINI_API_KEY", "gemini-3.1-flash-lite"),
     Provider("ollama", "Local (Ollama)", "", "qwen3-vl:4b-instruct", local=True),
+    Provider(CUSTOM_PROVIDER_ID, "Custom API Provider", "", ""),
 )
 PROVIDER_BY_ID = {p.id: p for p in PROVIDERS}
 
@@ -88,13 +91,24 @@ class Settings:
     phone_token: str = ""
     onboarded: bool = False
     accepted: list[str] = field(default_factory=list)
+    custom_providers: list[CustomProvider] = field(default_factory=list)
+    custom_provider_id: str = ""
 
     @property
     def info(self) -> Provider:
+        if self.provider == CUSTOM_PROVIDER_ID:
+            custom = self.active_custom_provider
+            if custom is not None:
+                return Provider(custom.id, custom.name, custom.env_var, custom.model)
         return provider_for(self.provider)
 
     @property
     def spec(self) -> str:
+        if self.provider == CUSTOM_PROVIDER_ID:
+            custom = self.active_custom_provider
+            if custom is not None:
+                custom_model = self.model.strip() or custom.model
+                return f"{custom.id}:{custom_model}" if custom_model else custom.id
         model = self.model.strip() or self.info.default_model
         return f"{self.provider}:{model}" if model else self.provider
 
@@ -110,6 +124,15 @@ class Settings:
         if self.info.local:
             return True
         return bool(read_user_env(self.info.env_var))
+
+    def custom_provider_by_id(self, provider_id: str) -> CustomProvider | None:
+        return next((item for item in self.custom_providers if item.id == provider_id), None)
+
+    @property
+    def active_custom_provider(self) -> CustomProvider | None:
+        if self.provider != CUSTOM_PROVIDER_ID:
+            return None
+        return self.custom_provider_by_id(self.custom_provider_id)
 
     @property
     def uses_hosted_safety(self) -> bool:
@@ -164,6 +187,19 @@ class Settings:
         self.phone_token = secrets.token_urlsafe(32)
 
     def sanitized(self) -> "Settings":
+        self.custom_providers = normalize_custom_providers(self.custom_providers)
+        custom_ids = {item.id for item in self.custom_providers}
+        if self.custom_provider_id not in custom_ids:
+            self.custom_provider_id = (
+                self.custom_providers[0].id if self.custom_providers and self.provider == CUSTOM_PROVIDER_ID else ""
+            )
+        if self.provider == CUSTOM_PROVIDER_ID:
+            custom = self.active_custom_provider
+            if custom is None:
+                self.provider = "deepseek"
+                self.model = "deepseek-flash"
+            else:
+                self.model = custom.model
         if self.mode not in VALID_MODES:
             self.mode = "dry-run"
         if self.mode == "drive" and not self.drive_allowed:
@@ -199,6 +235,20 @@ class Settings:
         except (TypeError, ValueError):
             self.display = 0
         return self
+
+    def forget_custom_consents(self, vendor_ids: Iterable[str]) -> None:
+        """Remove consent for custom endpoints that were deleted or changed."""
+        ids = {str(item) for item in vendor_ids if item}
+        if not ids:
+            return
+        self.accepted = [
+            item
+            for item in self.accepted
+            if not (
+                isinstance(item, str)
+                and any(item.startswith(f"{vendor}:") or item == vendor for vendor in ids)
+            )
+        ]
 
 
 def default_settings() -> Settings:

@@ -7,7 +7,7 @@ from typing import AsyncIterator, Sequence
 from urllib.parse import urlsplit
 
 from ..commands import model_space
-from ..config import _is_loopback
+from ..config import _is_loopback, is_custom_vendor
 from ..redact import redact_provider_text
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
@@ -53,6 +53,8 @@ class OpenAICompatibleProvider:
         vendor: str | None = None,
         think_off: bool = False,
         reasoning_effort: str = "",
+        require_api_key: bool = False,
+        key_env_name: str = "",
     ):
         if vendor:
             self.vendor = vendor
@@ -65,11 +67,19 @@ class OpenAICompatibleProvider:
         self.model = model
         self.name = f"{self.vendor}:{model}"
         self._key = api_key
+        self.require_api_key = require_api_key
+        self.key_env_name = key_env_name
         self.base_url = base_url
         self.timing = StreamTiming()
         self.coordinate_space = model_space(model)
 
     def headers(self) -> dict[str, str]:
+        if self.require_api_key and not self._key:
+            if self.key_env_name:
+                raise ProviderError(
+                    f"no API key for {self.vendor}; needs {self.key_env_name}, which is not set"
+                )
+            raise ProviderError(f"no API key for {self.vendor}; add it in Settings > Models")
         h = {"content-type": "application/json"}
         if self._key:
             h["authorization"] = f"Bearer {self._key}"
@@ -132,9 +142,13 @@ def is_ollama(vendor: str, base_url: str) -> bool:
 
 
 def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
-    key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
+    custom = is_custom_vendor(vendor)
+    # Never fall back to the generic OPENAI_COMPATIBLE_API_KEY for a custom
+    # endpoint: that key belongs to a different service and could leak to it.
+    key_vendor = vendor if custom or vendor in config.key_envs else "openai-compatible"
     base_url = config.base_url(vendor)
     think_off = is_ollama(vendor, base_url) and not config.ollama_think(model)
+    key_envs = config.key_envs.get(key_vendor, [])
     return OpenAICompatibleProvider(
         model,
         config.api_key(key_vendor),
@@ -142,4 +156,6 @@ def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompa
         vendor=vendor,
         think_off=think_off,
         reasoning_effort=config.reasoning_effort,
+        require_api_key=custom,
+        key_env_name=key_envs[0] if key_envs else "",
     )

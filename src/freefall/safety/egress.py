@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from ..config import Config, _is_loopback, split_spec
+from ..config import Config, _is_loopback, is_custom_vendor, split_spec
 
 # Deciders that never call out: the offline keyword check and the test fake.
 OFFLINE_DECIDERS = frozenset({"local", "heuristic", "none", "fake"})
@@ -34,6 +34,12 @@ OFFLINE_PROVIDERS = frozenset({"fake"})
 # Vendors that talk to a server the user runs: local only when its configured
 # address is loopback (Config.base_url, which the user config sets).
 SELF_HOSTED = frozenset({"openai-compatible", "ollama", "lmstudio", "vllm", "nemotron"})
+
+
+def _self_hosted(vendor: str) -> bool:
+    # Named custom providers can point at a server on this PC too. Only a
+    # loopback URL is local; a remote custom URL is still a hosted recipient.
+    return vendor in SELF_HOSTED or is_custom_vendor(vendor)
 
 
 def _loopback_server(cfg: Config, vendor: str) -> bool:
@@ -54,10 +60,10 @@ def is_local(kind: str, spec: str, cfg: Config) -> bool:
             return True
         if vendor == "structured":  # structured:<provider spec>
             return bool(rest) and is_local("provider", rest, cfg)
-        return vendor in SELF_HOSTED and _loopback_server(cfg, vendor)
+        return _self_hosted(vendor) and _loopback_server(cfg, vendor)
     if vendor in OFFLINE_PROVIDERS:
         return True
-    return vendor in SELF_HOSTED and _loopback_server(cfg, vendor)
+    return _self_hosted(vendor) and _loopback_server(cfg, vendor)
 
 
 # Speech-to-text that sends no audio anywhere: the scripted fake, and "off"

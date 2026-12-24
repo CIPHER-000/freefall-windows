@@ -137,6 +137,21 @@ def next_step(exc: BaseException) -> str | None:
         status = _status(e)
         if status in (401, 403):
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
+        lower = str(e).lower()
+        if status in (400, 422) and "model" in lower and any(
+            term in lower
+            for term in (
+                "not found",
+                "does not exist",
+                "not exist",
+                "unsupported",
+                "not supported",
+                "unknown model",
+                "invalid model",
+                "no such model",
+            )
+        ):
+            return "Pick a model this endpoint supports in Settings > Models, or check the Model ID."
         if status == 429:
             return "Wait a minute or pick another model."
         if status in BLIP_STATUS:

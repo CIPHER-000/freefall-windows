@@ -4,7 +4,8 @@ Freefall for Windows - tray app release
 This is a Windows desktop port of the Freefall voice and screen agent.
 Upstream's Windows release is a terminal preview; this fork adds a native
 desktop/tray app, Live listening, Guide annotations, a pointer companion,
-multi-monitor capture selection and inline confirmations.
+multi-monitor capture selection, inline confirmations and named custom
+OpenAI-compatible API providers.
 
 Quick install
 -------------
@@ -28,9 +29,24 @@ What it installs
 - C:\Program Files\Freefall\gui\Freefall.exe  (the tray app)
 - C:\Program Files\Freefall\bin\freefall-windows.exe  (patched client)
 - C:\Program Files\Freefall\brain\...\safety\gate.py  (Windows field fix)
+- C:\Program Files\Freefall\brain\...\freefall\...  (Windows custom-provider
+  support in the core)
 
 The Start menu and desktop shortcuts launch the tray app. The old terminal
 flow stays available as "Freefall (terminal preview)".
+
+Phone remote (optional)
+-----------------------
+
+The same ZIP includes `enable-tailnet-access.ps1` (or find it in
+clients\android-remote\scripts in the source tree). With Tailscale installed
+and connected on the PC, run it from an Administrator PowerShell. It exposes
+the local server on an external port (default 8788) and prints the PC's
+Tailscale URL, usually http://100.x.y.z:8788. A Windows Firewall rule limits
+that port to Tailscale addresses; keep it enabled. Use that URL with the
+pairing code from Freefall > Settings > Behaviour > Phone access; install the
+latest Freefall Remote APK from the GitHub release. Tailscale Serve with HTTPS
+is still the preferred phone path when available.
 
 Using it
 --------
@@ -55,6 +71,10 @@ Notes
 
 - DeepSeek key: put DEEPSEEK_API_KEY in your user environment or save it in
   Settings > Models. The app never writes the key to its settings file.
+- Settings > Models > Custom API Provider adds named endpoints. They must
+  speak the OpenAI Chat Completions API (including image content parts for the
+  screen planner) and have their own saved API key. Remote base URLs must be
+  https://; loopback servers may use http://.
 - Live listening uses DeepSeek speech-to-text plus the ordinary planner. It
   pauses while spoken replies play and queues the next request during a task.
 - A full-screen task captures one display at a time. Settings > Behaviour lets

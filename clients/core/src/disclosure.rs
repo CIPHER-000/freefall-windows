@@ -6,8 +6,9 @@
 //!
 //! Same rule as the app (`Disclosure.recipient`): offline checks, push to
 //! talk turned off and speech-to-text on this computer send nothing; a
-//! self-hosted server (Ollama, LM Studio, vLLM, Nemotron, OpenAI-compatible)
-//! is named only when its address is not loopback. Unlike the app, a vendor
+//! self-hosted server (Ollama, LM Studio, vLLM, Nemotron, OpenAI-compatible,
+//! or a named custom OpenAI-compatible vendor) is named only when its address
+//! is not loopback. Unlike the app, a vendor
 //! this list does not know is named by its own id rather than left out.
 
 use std::net::IpAddr;
@@ -66,6 +67,9 @@ fn model_company(model: &str) -> Option<&'static str> {
 }
 
 fn self_hosted(vendor: &str) -> Option<&'static str> {
+    if vendor.starts_with("custom-") && vendor.len() > "custom-".len() {
+        return Some("custom OpenAI-compatible");
+    }
     Some(match vendor {
         "ollama" => "Ollama",
         "lmstudio" => "LM Studio",
@@ -115,6 +119,12 @@ pub fn recipient(spec: &str, base_url: &dyn Fn(&str) -> Option<String>) -> Optio
         return match base_url(&vendor).filter(|u| !u.trim().is_empty()) {
             Some(url) if is_loopback(host(url.trim())) => None,
             Some(url) => Some(format!("the {label} server at {}", host(url.trim()))),
+            // A custom endpoint has no safe local default: without its
+            // address, say it is configured by the brain rather than
+            // pretending the data stays on this computer.
+            None if vendor.starts_with("custom-") => {
+                Some(format!("the {label} server set in the brain's config"))
+            }
             // Ollama, LM Studio, vLLM and Nemotron default to this computer.
             None if vendor != "openai-compatible" => None,
             None => Some(format!("the {label} server set in the brain's config")),
@@ -314,6 +324,17 @@ mod tests {
         assert_eq!(
             recipient("openai-compatible:x", &none).as_deref(),
             Some("the OpenAI-compatible server set in the brain's config")
+        );
+        let custom_lan = |_: &str| Some("https://gateway.example.com/v1".to_string());
+        let custom_lo = |_: &str| Some("http://127.0.0.1:9000/v1".to_string());
+        assert_eq!(
+            recipient("custom-my-gateway:model", &custom_lan).as_deref(),
+            Some("the custom OpenAI-compatible server at gateway.example.com")
+        );
+        assert_eq!(recipient("custom-my-gateway:model", &custom_lo), None);
+        assert_eq!(
+            recipient("custom-my-gateway:model", &none).as_deref(),
+            Some("the custom OpenAI-compatible server set in the brain's config")
         );
     }
 

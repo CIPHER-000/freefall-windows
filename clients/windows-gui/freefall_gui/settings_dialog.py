@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import threading
 from copy import deepcopy
+from dataclasses import replace
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -29,6 +32,14 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
+from .custom_providers import (
+    CUSTOM_PROVIDER_ID,
+    CustomProvider,
+    new_custom_provider_id,
+    normalize_custom_providers,
+    probe_openai_compatible,
+    validate_custom_provider,
+)
 from .settings import (
     MODES,
     PROVIDERS,
@@ -132,6 +143,10 @@ class ChevronComboBox(QComboBox):
         painter.drawLine(QPointF(x, y + 2), QPointF(x + 4, y - 2))
 
 
+class _ProbeBridge(QObject):
+    finished = Signal(bool, str)
+
+
 class SettingsDialog(QDialog):
     def __init__(
         self,
@@ -146,9 +161,20 @@ class SettingsDialog(QDialog):
         self.out_settings = deepcopy(settings)
         self.out_key: str | None = None
         self.out_remove_key = False
+        self.out_custom_keys: dict[str, str] = {}
+        self.out_custom_remove_keys: set[str] = set()
         self.out_reset_consent = False
         self._remove_key = False
         self._provider_changed_by_user = False
+        self._custom_drafts: list[CustomProvider] = []
+        self._custom_base_ids: set[str] = set()
+        self._custom_active_id = ""
+        self._custom_keys: dict[str, str] = {}
+        self._custom_loading = False
+        self._custom_testing = False
+        self._loaded = False
+        self._probe_bridge = _ProbeBridge(self)
+        self._probe_bridge.finished.connect(self._probe_finished)
         self.setWindowTitle("Freefall Settings")
         self.setObjectName("SettingsDialog")
         self.setModal(True)
@@ -184,7 +210,7 @@ class SettingsDialog(QDialog):
         right.setContentsMargins(28, 24, 28, 16)
         right.setSpacing(12)
         self.stack = QStackedWidget()
-        self.stack.addWidget(self._models_page())
+        self.stack.addWidget(self._scroll(self._models_page()))
         self.stack.addWidget(self._voice_page())
         self.stack.addWidget(self._scroll(self._behaviour_page()))
         self.stack.addWidget(self._privacy_page())
@@ -258,9 +284,54 @@ class SettingsDialog(QDialog):
         self.provider_combo.currentIndexChanged.connect(self._provider_changed)
         layout.addWidget(_label("Provider"))
         layout.addWidget(self.provider_combo)
-        layout.addWidget(_label("Model"))
+
+        self.custom_box = QFrame()
+        self.custom_box.setObjectName("SettingsCard")
+        custom_layout = QVBoxLayout(self.custom_box)
+        custom_layout.setContentsMargins(16, 14, 16, 16)
+        custom_layout.setSpacing(8)
+        custom_layout.addWidget(_section("CUSTOM PROVIDER"))
+        self.custom_saved_combo = ChevronComboBox()
+        self.custom_saved_combo.currentIndexChanged.connect(self._custom_profile_changed)
+        custom_layout.addWidget(_label("Saved custom provider"))
+        profile_row = QHBoxLayout()
+        profile_row.setSpacing(8)
+        profile_row.addWidget(self.custom_saved_combo, 1)
+        self.custom_new_button = QPushButton("New")
+        self.custom_new_button.setObjectName("Secondary")
+        self.custom_new_button.clicked.connect(self._new_custom_provider)
+        profile_row.addWidget(self.custom_new_button)
+        self.custom_remove_button = QPushButton("Remove")
+        self.custom_remove_button.setObjectName("Secondary")
+        self.custom_remove_button.clicked.connect(self._remove_custom_provider)
+        profile_row.addWidget(self.custom_remove_button)
+        custom_layout.addLayout(profile_row)
+        custom_layout.addWidget(_label("Provider name"))
+        self.custom_name_edit = QLineEdit()
+        self.custom_name_edit.setPlaceholderText("For example Cloudflare Workers AI")
+        self.custom_name_edit.textChanged.connect(self._custom_field_changed)
+        custom_layout.addWidget(self.custom_name_edit)
+        custom_layout.addWidget(_label("API base URL"))
+        self.custom_base_edit = QLineEdit()
+        self.custom_base_edit.setPlaceholderText("https://api.example.com/v1")
+        self.custom_base_edit.textChanged.connect(self._custom_field_changed)
+        custom_layout.addWidget(self.custom_base_edit)
+        custom_layout.addWidget(
+            _hint(
+                "Uses the OpenAI-compatible Chat Completions API. Freefall posts to this base URL "
+                "followed by /chat/completions; a different API format would need its own adapter. "
+                "The model must accept OpenAI image content parts because the planner sends screenshots. "
+                "Remote URLs must use https://."
+            )
+        )
+        self.custom_box.setVisible(False)
+        layout.addWidget(self.custom_box)
+
+        self.model_label = _label("Model")
+        layout.addWidget(self.model_label)
         self.model_edit = QLineEdit()
         self.model_edit.setPlaceholderText("For example deepseek-flash")
+        self.model_edit.textChanged.connect(self._model_edited)
         layout.addWidget(self.model_edit)
         layout.addWidget(_section("API KEY"))
         self.key_label = _label("Key")
@@ -280,13 +351,29 @@ class SettingsDialog(QDialog):
         self.key_status.setWordWrap(True)
         self.key_status.setStyleSheet(f"color: {Palette.ink2}; font-size: 9pt;")
         layout.addWidget(self.key_status)
-        layout.addWidget(
-            _hint(
-                "Keys are saved in your Windows user environment variables (for example "
-                "DEEPSEEK_API_KEY) and handed only to the Freefall brain on this PC. They are "
-                "never shown again or written to the app's settings file."
-            )
+        self.custom_test_row = QWidget()
+        test_row = QHBoxLayout(self.custom_test_row)
+        test_row.setContentsMargins(0, 0, 0, 0)
+        test_row.setSpacing(8)
+        self.custom_test_button = QPushButton("Test connection")
+        self.custom_test_button.setObjectName("Secondary")
+        self.custom_test_button.setToolTip(
+            "Send one small Chat Completions request using this Model ID and API key."
         )
+        self.custom_test_button.clicked.connect(self._test_custom_provider)
+        test_row.addWidget(self.custom_test_button)
+        self.custom_test_status = QLabel("")
+        self.custom_test_status.setWordWrap(True)
+        self.custom_test_status.setStyleSheet(f"color: {Palette.ink2}; font-size: 9pt;")
+        test_row.addWidget(self.custom_test_status, 1)
+        self.custom_test_row.setVisible(False)
+        layout.addWidget(self.custom_test_row)
+        self.key_hint = _hint(
+            "Keys are saved in your Windows user environment variables (for example "
+            "DEEPSEEK_API_KEY) and handed only to the Freefall brain on this PC. They are "
+            "never shown again or written to the app's settings file."
+        )
+        layout.addWidget(self.key_hint)
         layout.addStretch(1)
         return page
 
@@ -521,13 +608,249 @@ class SettingsDialog(QDialog):
         return page
 
     # -------------------------------------------------------------------- state
+    def _is_custom(self) -> bool:
+        return str(self.provider_combo.currentData() or "") == CUSTOM_PROVIDER_ID
+
+    def _custom_draft_by_id(self, provider_id: str) -> CustomProvider | None:
+        return next((item for item in self._custom_drafts if item.id == provider_id), None)
+
+    def _active_custom_draft(self) -> CustomProvider | None:
+        return self._custom_draft_by_id(self._custom_active_id)
+
+    def _populate_custom_combo(self) -> None:
+        was_loading = self._custom_loading
+        self._custom_loading = True
+        self.custom_saved_combo.blockSignals(True)
+        self.custom_saved_combo.clear()
+        for item in self._custom_drafts:
+            self.custom_saved_combo.addItem(item.name or "Untitled custom provider", item.id)
+        if self._custom_active_id:
+            index = self.custom_saved_combo.findData(self._custom_active_id)
+            if index >= 0:
+                self.custom_saved_combo.setCurrentIndex(index)
+        self.custom_saved_combo.blockSignals(False)
+        self._custom_loading = was_loading
+        self._update_custom_visibility()
+
+    def _refresh_custom_combo_labels(self) -> None:
+        was_loading = self._custom_loading
+        self._custom_loading = True
+        self.custom_saved_combo.blockSignals(True)
+        for index, item in enumerate(self._custom_drafts):
+            if index < self.custom_saved_combo.count():
+                self.custom_saved_combo.setItemText(index, item.name or "Untitled custom provider")
+        if self._custom_active_id:
+            selected = self.custom_saved_combo.findData(self._custom_active_id)
+            if selected >= 0:
+                self.custom_saved_combo.setCurrentIndex(selected)
+        self.custom_saved_combo.blockSignals(False)
+        self._custom_loading = was_loading
+
+    def _update_custom_visibility(self) -> None:
+        custom = self._is_custom()
+        self.custom_box.setVisible(custom)
+        self.custom_test_row.setVisible(custom)
+        self.model_label.setText("Model ID" if custom else "Model")
+        self.model_edit.setPlaceholderText(
+            "Model identifier expected by the endpoint" if custom else "For example deepseek-flash"
+        )
+        self.custom_new_button.setEnabled(custom)
+        self.custom_remove_button.setEnabled(custom and self._active_custom_draft() is not None)
+        self.custom_saved_combo.setEnabled(custom and bool(self._custom_drafts))
+        self.custom_test_button.setEnabled(
+            custom and self._active_custom_draft() is not None and not self._custom_testing
+        )
+
+    def _sync_active_custom(self) -> None:
+        draft = self._active_custom_draft()
+        if draft is None:
+            return
+        updated = replace(
+            draft,
+            name=self.custom_name_edit.text().strip(),
+            base_url=self.custom_base_edit.text().strip(),
+            model=self.model_edit.text().strip(),
+        )
+        if updated != draft:
+            self._custom_drafts[self._custom_drafts.index(draft)] = updated
+
+    def _custom_field_changed(self, _text: str = "") -> None:
+        if self._custom_loading or not self._loaded or not self._is_custom():
+            return
+        self._sync_active_custom()
+        self._refresh_custom_combo_labels()
+        self._reset_custom_probe()
+
+    def _model_edited(self, _text: str = "") -> None:
+        if self._custom_loading or not self._loaded or not self._is_custom():
+            return
+        self._sync_active_custom()
+        self._reset_custom_probe()
+
+    def _create_custom_draft(self) -> CustomProvider:
+        existing = {item.id for item in self._custom_drafts} | self._custom_base_ids
+        draft = CustomProvider(new_custom_provider_id("provider", existing), "", "", "")
+        self._custom_drafts.append(draft)
+        return draft
+
+    def _select_custom_draft(self, provider_id: str) -> bool:
+        draft = self._custom_draft_by_id(provider_id)
+        if draft is None:
+            return False
+        self._custom_active_id = draft.id
+        was_loading = self._custom_loading
+        self._custom_loading = True
+        self.custom_saved_combo.blockSignals(True)
+        index = self.custom_saved_combo.findData(draft.id)
+        if index >= 0:
+            self.custom_saved_combo.setCurrentIndex(index)
+        self.custom_saved_combo.blockSignals(False)
+        self.custom_name_edit.setText(draft.name)
+        self.custom_base_edit.setText(draft.base_url)
+        self.model_edit.setText(draft.model)
+        self.key_edit.blockSignals(True)
+        self.key_edit.clear()
+        self.key_edit.blockSignals(False)
+        self._custom_loading = was_loading
+        self._update_custom_visibility()
+        self._update_provider_view()
+        self._update_privacy_view()
+        self._reset_custom_probe()
+        return True
+
+    def _new_custom_provider(self) -> None:
+        if not self._is_custom():
+            return
+        draft = self._create_custom_draft()
+        self._custom_active_id = draft.id
+        self._populate_custom_combo()
+        self._select_custom_draft(draft.id)
+        self.custom_name_edit.setFocus()
+
+    def _remove_custom_provider(self) -> None:
+        draft = self._active_custom_draft()
+        if draft is None:
+            return
+        if draft.id in self._custom_base_ids:
+            answer = QMessageBox.question(
+                self,
+                "Remove custom provider",
+                f'Remove "{draft.name or "this custom provider"}"? Its saved API key will be deleted '
+                "when you click Save.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        index = self._custom_drafts.index(draft)
+        self._custom_keys.pop(draft.env_var, None)
+        self._custom_drafts.pop(index)
+        self._custom_active_id = ""
+        self._populate_custom_combo()
+        if self._custom_drafts:
+            next_item = self._custom_drafts[min(index, len(self._custom_drafts) - 1)]
+            self._select_custom_draft(next_item.id)
+        elif self._is_custom():
+            self.provider_combo.setCurrentIndex(self.provider_combo.findData("deepseek"))
+        else:
+            self._update_custom_visibility()
+            self._update_provider_view()
+
+    def _custom_profile_changed(self, index: int) -> None:
+        if self._custom_loading or index < 0 or not self._is_custom():
+            return
+        provider_id = str(self.custom_saved_combo.itemData(index) or "")
+        if not provider_id:
+            return
+        self._sync_active_custom()
+        self._select_custom_draft(provider_id)
+
+    def _reset_custom_probe(self) -> None:
+        if self._custom_testing:
+            return
+        self.custom_test_status.setText("")
+        self._update_custom_visibility()
+
+    def _test_custom_provider(self) -> None:
+        self._sync_active_custom()
+        draft = self._active_custom_draft()
+        if draft is None:
+            QMessageBox.warning(self, "Custom API provider", "Add a custom provider first.")
+            return
+        try:
+            clean = validate_custom_provider(draft.id, draft.name, draft.base_url, draft.model)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Custom API provider", str(exc))
+            return
+        api_key = (
+            self._custom_keys.get(clean.env_var)
+            or self.key_edit.text().strip()
+            or read_user_env(clean.env_var)
+            or ""
+        )
+        if not api_key:
+            QMessageBox.warning(
+                self,
+                "API key needed",
+                f"{clean.name} needs an API key before its connection can be tested.",
+            )
+            return
+        self._custom_testing = True
+        self.custom_test_button.setEnabled(False)
+        self.custom_test_status.setStyleSheet(f"color: {Palette.ink2}; font-size: 9pt;")
+        self.custom_test_status.setText("Testing connection...")
+
+        def worker() -> None:
+            try:
+                ok, message = probe_openai_compatible(clean.base_url, clean.model, api_key)
+            except Exception as exc:  # noqa: BLE001 - the queued result must always arrive
+                ok, message = False, f"The connection test failed: {type(exc).__name__}"
+            try:
+                self._probe_bridge.finished.emit(ok, message)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=worker, name="freefall-custom-provider-test", daemon=True).start()
+
+    def _probe_finished(self, ok: bool, message: str) -> None:
+        self._custom_testing = False
+        self._update_custom_visibility()
+        self.custom_test_status.setStyleSheet(
+            f"color: {Palette.green if ok else Palette.red}; font-size: 9pt;"
+        )
+        self.custom_test_status.setText(message)
+
     def _load(self) -> None:
         settings = self.settings
+        self._custom_drafts = deepcopy(normalize_custom_providers(settings.custom_providers))
+        self._custom_base_ids = {item.id for item in self._custom_drafts}
+        self._custom_keys.clear()
+        self._custom_active_id = (
+            settings.custom_provider_id
+            if any(item.id == settings.custom_provider_id for item in self._custom_drafts)
+            else ""
+        )
+        if settings.provider == CUSTOM_PROVIDER_ID and not self._custom_active_id and self._custom_drafts:
+            self._custom_active_id = self._custom_drafts[0].id
+        self._custom_loading = True
+        self._populate_custom_combo()
+        self.provider_combo.blockSignals(True)
         index = self.provider_combo.findData(settings.provider)
         if index >= 0:
             self.provider_combo.setCurrentIndex(index)
-        self.model_edit.setText(settings.model_label)
-        self._update_provider_view(initial=True)
+        self.provider_combo.blockSignals(False)
+        if settings.provider == CUSTOM_PROVIDER_ID and self._active_custom_draft() is not None:
+            self._custom_loading = False
+            self._select_custom_draft(self._custom_active_id)
+        else:
+            self.model_edit.setText(settings.model_label)
+            self._custom_loading = False
+            self.key_edit.blockSignals(True)
+            self.key_edit.clear()
+            self.key_edit.blockSignals(False)
+            self._update_custom_visibility()
+            self._update_provider_view()
+            self._update_privacy_view()
         self.hotkey_edit.setText(settings.hotkey)
         mic_index = self.mic_combo.findData(str(settings.microphone or ""))
         if mic_index >= 0:
@@ -551,19 +874,38 @@ class SettingsDialog(QDialog):
         display_index = self.display_combo.findData(int(settings.display or 0))
         if display_index >= 0:
             self.display_combo.setCurrentIndex(display_index)
+        self._loaded = True
+        self._update_custom_visibility()
+        self._update_provider_view()
         self._update_privacy_view()
 
     def _provider_changed(self, _index: int) -> None:
         if self._load_done:
             self._provider_changed_by_user = True
-            provider = provider_for(str(self.provider_combo.currentData() or ""))
-            self.model_edit.setText(provider.default_model)
-            self._remove_key = False
-            self.key_edit.blockSignals(True)
-            self.key_edit.clear()
-            self.key_edit.blockSignals(False)
-            self._update_privacy_view()
+        provider_id = str(self.provider_combo.currentData() or "deepseek")
+        if provider_id == CUSTOM_PROVIDER_ID:
+            draft = self._active_custom_draft()
+            if draft is None:
+                draft = self._custom_draft_by_id(self.settings.custom_provider_id)
+            if draft is None and self._custom_drafts:
+                draft = self._custom_drafts[0]
+            if draft is None:
+                draft = self._create_custom_draft()
+            self._populate_custom_combo()
+            self._select_custom_draft(draft.id)
+            return
+        provider = provider_for(provider_id)
+        self._custom_loading = True
+        self.model_edit.setText(provider.default_model)
+        self._custom_loading = False
+        self._remove_key = False
+        self.key_edit.blockSignals(True)
+        self.key_edit.clear()
+        self.key_edit.blockSignals(False)
+        self._custom_testing = False
+        self._update_custom_visibility()
         self._update_provider_view()
+        self._update_privacy_view()
 
     def _reset_phone_pairing(self) -> None:
         self._phone_reset = True
@@ -575,9 +917,29 @@ class SettingsDialog(QDialog):
 
     def _update_provider_view(self, initial: bool = False) -> None:
         provider_id = str(self.provider_combo.currentData() or "deepseek")
+        if provider_id == CUSTOM_PROVIDER_ID:
+            draft = self._active_custom_draft()
+            self.forget_button.setVisible(False)
+            if draft is None:
+                self.key_edit.setEnabled(False)
+                self.key_label.setText("API key")
+                self.key_edit.setPlaceholderText("Add a custom provider first")
+                self.key_status.setText("")
+                return
+            env = draft.env_var
+            self.key_edit.setEnabled(True)
+            self.key_label.setText(f"API key ({env})")
+            pending = bool(self._custom_keys.get(env))
+            saved = self._key_present(env)
+            if pending:
+                self.key_edit.setPlaceholderText("A new key will be saved when you click Save")
+            elif saved:
+                self.key_edit.setPlaceholderText("A key is saved — type to replace it")
+            else:
+                self.key_edit.setPlaceholderText("Paste your API key")
+            self._refresh_key_status()
+            return
         provider = provider_for(provider_id)
-        if not initial:
-            self._loaded = True
         if provider.local:
             self.key_label.setText("Key")
             self.key_edit.setEnabled(False)
@@ -592,12 +954,30 @@ class SettingsDialog(QDialog):
             )
             self.forget_button.setVisible(self._key_present(provider.env_var) and not self._remove_key)
             self._refresh_key_status()
-        self._loaded = True
 
     def _key_present(self, env: str) -> bool:
         return bool(read_user_env(env))
 
     def _refresh_key_status(self) -> None:
+        if self._is_custom():
+            draft = self._active_custom_draft()
+            if draft is None:
+                self.key_status.setText("")
+                return
+            env = draft.env_var
+            typed = self._custom_keys.get(env, "")
+            if typed:
+                status = "This key will be saved when you click Save."
+                if self._key_present(env):
+                    status += f" It replaces the saved key in {env}."
+                self.key_status.setText(status)
+            elif self._key_present(env):
+                self.key_status.setText(f"A key is saved in {env}. You can leave this blank to keep it.")
+            else:
+                self.key_status.setText(
+                    f"No key is saved in {env}. Enter the API key for this custom provider."
+                )
+            return
         provider = provider_for(str(self.provider_combo.currentData() or ""))
         if provider.local:
             return
@@ -615,11 +995,28 @@ class SettingsDialog(QDialog):
             self.key_status.setText(f"No key is saved in {provider.env_var}. Tasks using this model will fail until you add one.")
 
     def _key_typed(self, _text: str) -> None:
+        if self._is_custom():
+            if self._custom_loading:
+                return
+            draft = self._active_custom_draft()
+            if draft is None:
+                return
+            env = draft.env_var
+            typed = self.key_edit.text().strip()
+            if typed:
+                self._custom_keys[env] = typed
+            else:
+                self._custom_keys.pop(env, None)
+            self._update_provider_view()
+            self._reset_custom_probe()
+            return
         if self.key_edit.text().strip():
             self._remove_key = False
         self._refresh_key_status()
 
     def _forget_key(self) -> None:
+        if self._is_custom():
+            return
         provider = provider_for(str(self.provider_combo.currentData() or ""))
         if provider.local:
             return
@@ -650,11 +1047,23 @@ class SettingsDialog(QDialog):
                 QTimer.singleShot(0, lambda area=current: area.verticalScrollBar().setValue(0))
 
     def _update_privacy_view(self) -> None:
-        provider = provider_for(str(self.provider_combo.currentData() or "deepseek"))
-        if provider.local:
-            planner = "your local Ollama model (nothing leaves this PC for planning)"
+        provider_id = str(self.provider_combo.currentData() or "deepseek")
+        if provider_id == CUSTOM_PROVIDER_ID:
+            draft = self._active_custom_draft()
+            if draft is None:
+                planner = "your custom OpenAI-compatible provider"
+            else:
+                try:
+                    host = urlsplit(draft.base_url).hostname or draft.base_url
+                except ValueError:
+                    host = draft.base_url
+                planner = f"{draft.name or 'your custom provider'} (custom OpenAI-compatible endpoint at {host})"
         else:
-            planner = provider.label
+            provider = provider_for(provider_id)
+            if provider.local:
+                planner = "your local Ollama model (nothing leaves this PC for planning)"
+            else:
+                planner = provider.label
         voice = "DeepSeek (speech-to-text, only while you hold the talk shortcut)"
         if hasattr(self, "fast_mode_check") and self.fast_mode_check.isChecked():
             safety = (
@@ -681,11 +1090,67 @@ class SettingsDialog(QDialog):
 
     # --------------------------------------------------------------------- save
     def _save(self) -> None:
-        provider = provider_for(str(self.provider_combo.currentData() or "deepseek"))
-        model = self.model_edit.text().strip() or provider.default_model
-        if not model:
-            QMessageBox.warning(self, "Freefall", "Pick a model name first.")
-            return
+        provider_id = str(self.provider_combo.currentData() or "deepseek")
+        custom_selected = provider_id == CUSTOM_PROVIDER_ID
+        if custom_selected:
+            self._sync_active_custom()
+            if self._active_custom_draft() is None:
+                QMessageBox.warning(self, "Custom API provider", "Add or select a custom provider first.")
+                return
+
+        # An untouched, unsaved draft can be left behind when the user looked
+        # at the Custom option and then went back to a predefined provider.
+        self._custom_drafts = [
+            item
+            for item in self._custom_drafts
+            if item.id in self._custom_base_ids
+            or item.id == self._custom_active_id
+            or bool(item.name or item.base_url or item.model)
+        ]
+
+        validated: list[CustomProvider] = []
+        seen_names: dict[str, str] = {}
+        for item in self._custom_drafts:
+            try:
+                clean = validate_custom_provider(item.id, item.name, item.base_url, item.model)
+            except ValueError as exc:
+                self.sidebar.setCurrentRow(0)
+                label = item.name.strip() or "This custom provider"
+                QMessageBox.warning(self, "Custom API provider", f"{label}: {exc}")
+                return
+            folded = clean.name.casefold()
+            if folded in seen_names:
+                QMessageBox.warning(
+                    self,
+                    "Custom API provider",
+                    f'Two custom providers are named "{clean.name}". Give each one a unique name.',
+                )
+                return
+            seen_names[folded] = clean.id
+            env_name = clean.env_var
+            if not self._custom_keys.get(env_name) and not self._key_present(env_name):
+                QMessageBox.warning(
+                    self,
+                    "API key needed",
+                    f"{clean.name} needs an API key. Enter its key in Settings > Models before saving.",
+                )
+                return
+            validated.append(clean)
+        self._custom_drafts = validated
+
+        if custom_selected:
+            active = self._active_custom_draft()
+            if active is None:
+                QMessageBox.warning(self, "Custom API provider", "Add or select a custom provider first.")
+                return
+            model = active.model
+        else:
+            provider = provider_for(provider_id)
+            model = self.model_edit.text().strip() or provider.default_model
+            if not model:
+                QMessageBox.warning(self, "Freefall", "Pick a model name first.")
+                return
+
         hotkey_text = self.hotkey_edit.text().strip().lower()
         try:
             parse_hotkey(hotkey_text)
@@ -693,8 +1158,8 @@ class SettingsDialog(QDialog):
             self.sidebar.setCurrentRow(1)
             QMessageBox.warning(self, "Freefall", f"That talk shortcut is not valid: {exc}")
             return
-        typed_key = self.key_edit.text().strip()
-        if not provider.local:
+        typed_key = self.key_edit.text().strip() if not custom_selected else ""
+        if not custom_selected and not provider.local:
             has_key = bool(read_user_env(provider.env_var))
             if not typed_key and not has_key and not self._remove_key:
                 answer = QMessageBox.question(
@@ -706,6 +1171,7 @@ class SettingsDialog(QDialog):
                 )
                 if answer != QMessageBox.StandardButton.Save:
                     return
+
         auto_approve = self.auto_approve_check.isChecked()
         if auto_approve and not self.settings.auto_approve:
             answer = QMessageBox.question(
@@ -719,8 +1185,17 @@ class SettingsDialog(QDialog):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+
         settings = deepcopy(self.settings)
-        settings.provider = provider.id
+        settings.custom_providers = list(self._custom_drafts)
+        if self._active_custom_draft() is not None:
+            settings.custom_provider_id = self._custom_active_id
+        else:
+            settings.custom_provider_id = ""
+        if custom_selected:
+            settings.provider = CUSTOM_PROVIDER_ID
+        else:
+            settings.provider = provider.id
         settings.model = model
         settings.hotkey = hotkey_text
         settings.microphone = str(self.mic_combo.currentData() or "")
@@ -739,15 +1214,39 @@ class SettingsDialog(QDialog):
             settings.rotate_phone_credentials()
             settings.phone_code = self.phone_code_edit.text().strip().upper()
         settings.display = int(self.display_combo.currentData() or 0)
+
+        # A changed or removed custom endpoint is a different recipient: make
+        # the next task ask for consent again. This includes a displayed name
+        # change, so the consent card can never silently name a different host.
+        old_custom = {item.id: item for item in self.settings.custom_providers}
+        new_custom = {item.id: item for item in self._custom_drafts}
+        changed_ids = {
+            vendor
+            for vendor, old in old_custom.items()
+            if vendor not in new_custom or new_custom[vendor] != old
+        }
+        if changed_ids:
+            settings.forget_custom_consents(changed_ids)
         if self.out_reset_consent:
             settings.reset_consent()
         self.out_settings = settings
-        if provider.local:
+
+        if custom_selected or provider.local:
             self.out_key = None
             self.out_remove_key = False
         else:
             self.out_key = typed_key or None
             self.out_remove_key = bool(self._remove_key and not typed_key)
+        remaining_envs = {item.env_var for item in self._custom_drafts}
+        self.out_custom_keys = {
+            env: value for env, value in self._custom_keys.items() if env in remaining_envs
+        }
+        remaining_ids = {item.id for item in self._custom_drafts}
+        self.out_custom_remove_keys = {
+            item.env_var
+            for item in self.settings.custom_providers
+            if item.id not in remaining_ids
+        }
         self.accept()
 
 

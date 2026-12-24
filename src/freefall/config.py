@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -58,6 +59,15 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     # audio/stt.py refuses any other host.
     "whisper-local": "http://127.0.0.1:8178/v1",
 }
+
+# A custom provider gets a stable per-provider vendor name such as
+# "custom-cloudflare-a1b2c3". The name is part of the provider spec, so it is
+# also the privacy/consent identity and the name used for its env overrides.
+CUSTOM_VENDOR_RE = re.compile(r"^custom-[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+
+
+def is_custom_vendor(vendor: str) -> bool:
+    return bool(CUSTOM_VENDOR_RE.fullmatch(str(vendor or "").strip().lower()))
 
 FREEFALL_ENVS = {
     "FREEFALL_POINTER": "pointer",

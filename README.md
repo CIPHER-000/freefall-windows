@@ -39,6 +39,7 @@
 - **Live response stream.** A Live Response card on the phone shows your request, the agent's spoken (`say`) or written (`answer`) replies, and a completion line. If the agent ends with only a `done` summary, that summary is forwarded as the reply.
 - **Background reply notifications.** While the Android app process is alive, replies also arrive as notifications, so you can use other apps.
 - **Fast mode.** A switch on the phone and in Windows Behaviour settings skips the extra hosted safety-model call per action and lightens screen frames. It is an incremental speed win; the turn-based planner is still the main latency.
+- **Named custom API providers.** Settings > Models can save one or more OpenAI-compatible Chat Completions endpoints with their own provider name, base URL, model ID, API key and connection test. Each provider gets a unique Windows user-environment key variable; keys never go into the app's JSON settings.
 - **Less stopping during help.** Touching the PC's mouse or keyboard now pauses/re-plans the current task instead of ending it. **Esc twice** or **Stop** is the explicit stop.
 - **A complete installer.** `Freefall-Windows-Setup.zip` bundles the official upstream Windows core MSI, the patched Rust client, the tray app and the installed-brain patches. End users do not need Python or Rust.
 
@@ -56,7 +57,7 @@ Requirements: Windows 10 version 2004 or newer on x64, or Windows 11. The phone 
 ### Android
 
 1. On the PC, enable **Settings > Behaviour > Phone access**, then copy the pairing code (and note the port; default `8787`).
-2. Install Tailscale on the PC and phone and sign in to the same tailnet. Either run the [Tailscale access helper](clients/android-remote/scripts/enable-tailnet-access.ps1) as Administrator, or enable Tailscale Serve with `tailscale serve --bg 8787` and use the HTTPS address.
+2. Install Tailscale on the PC and phone and sign in to the same tailnet. Either run the [Tailscale access helper](clients/android-remote/scripts/enable-tailnet-access.ps1) (also included in the Windows setup ZIP) as Administrator, or enable Tailscale Serve with `tailscale serve --bg 8787` and use the HTTPS address.
 3. Download the APK from the [latest release](https://github.com/CIPHER-000/freefall-windows/releases/latest), install it, enter the PC address and pairing code, then press **Pair phone**.
 4. Press **Show floating talk button** to keep the parachute over other apps. Allow display-over-other-apps and notifications when Android asks.
 
@@ -79,12 +80,12 @@ Requirements: Android 8.0 or newer. Full setup, controls, security notes and tro
 - [Windows tray app — features, build and known limits](clients/windows-gui/README.md)
 - [Android remote — build and setup](clients/android-remote/README.md)
 - [Phone remote guide — Tailscale, pairing, floating button, live responses](docs/phone-remote.md)
-- [Release notes for 0.6.0.0](https://github.com/CIPHER-000/freefall-windows/releases/tag/windows-v0.6.0.0)
+- [Release notes for 0.7.0.0](https://github.com/CIPHER-000/freefall-windows/releases/tag/windows-v0.7.0.0)
 - [Upstream Freefall README](UPSTREAM-README.md)
 
 ## Status and limits
 
-- Current release: **Windows 0.6.0.0** and **Android 0.3.0**.
+- Current release: **Windows 0.7.0.0** and **Android 0.3.0**.
 - The planner path is still **turn-based**: screenshots are sent to the model, then commands are streamed back and executed. The next major speed step is a realtime/Skydive-class model path for a later release.
 - Phone replies are text and notifications. Spoken phone replies are not implemented yet.
 - Upstream macOS/Linux features and documentation remain in the upstream project; this fork's packaging and focus are Windows and Android.

@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from typing import Any
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QIcon
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from . import APP_ID, APP_NAME, __version__, paths
 from .backend import BrainManager, Install, Task, TaskRunner
+from .custom_providers import CUSTOM_PROVIDER_ID
 from .drawing import DrawingOverlay
 from .launcher import FloatingLauncher
 from .live import LiveListener
@@ -559,13 +561,19 @@ class FreefallController(QObject):
         if self._live_active:
             self.stop_live("settings changed")
         provider = new.info
-        if provider.env_var:
+        if provider.env_var and new.provider != CUSTOM_PROVIDER_ID:
             if dialog.out_key:
                 write_user_env(provider.env_var, dialog.out_key)
                 os.environ[provider.env_var] = dialog.out_key
             elif dialog.out_remove_key:
                 delete_user_env(provider.env_var)
                 os.environ.pop(provider.env_var, None)
+        for env_name, value in (getattr(dialog, "out_custom_keys", {}) or {}).items():
+            write_user_env(env_name, value)
+            os.environ[env_name] = value
+        for env_name in getattr(dialog, "out_custom_remove_keys", set()) or set():
+            delete_user_env(env_name)
+            os.environ.pop(env_name, None)
         self.settings = new
         if self.settings.mode == "drive" and not self.settings.drive_allowed:
             self.settings.mode = "dry-run"
@@ -1155,7 +1163,20 @@ class FreefallController(QObject):
 
     def consent_services(self, voice_possible: bool) -> list[str]:
         settings = self.settings
-        if settings.info.local:
+        if settings.provider == CUSTOM_PROVIDER_ID:
+            custom = settings.active_custom_provider
+            roles = ["planner", "safety check"] if settings.uses_hosted_safety else ["planner"]
+            if custom is not None:
+                try:
+                    host = urlsplit(custom.base_url).hostname or custom.base_url
+                except ValueError:
+                    host = custom.base_url
+                services = [
+                    f"{custom.name} (custom OpenAI-compatible endpoint at {host}; {', '.join(roles)})"
+                ]
+            else:
+                services = [f"{settings.label} ({', '.join(roles)})"]
+        elif settings.info.local:
             services = ["This PC (local model — screen and text stay here)"]
         else:
             roles = ["planner", "safety check"] if settings.uses_hosted_safety else ["planner"]

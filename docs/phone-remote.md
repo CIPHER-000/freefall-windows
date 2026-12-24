@@ -37,17 +37,18 @@ Run the included helper from an **Administrator** PowerShell on the PC:
 clients\android-remote\scripts\enable-tailnet-access.ps1
 ```
 
-It forwards the loopback port only on the PC's Tailscale IPv4 address and
-opens the Windows firewall only to Tailscale's `100.64.0.0/10` range. It prints
-the URL to enter in the phone app, usually
-`http://100.x.y.z:8787`.
+The helper is also included at the root of `Freefall-Windows-Setup.zip`.
+It forwards the loopback server (local port 8787) through an external wildcard
+port (default 8788), so the proxy can bind at boot without colliding with
+Freefall's loopback server. It opens the Windows firewall only to Tailscale's
+`100.64.0.0/10` range; keep Windows Firewall enabled. The helper prints the URL
+to enter in the phone app, usually `http://100.x.y.z:8788`.
 
 To do it manually:
 
 ```powershell
-$ip = (tailscale ip -4 | Select-Object -First 1).Trim()
-netsh interface portproxy add v4tov4 listenaddress=$ip listenport=8787 connectaddress=127.0.0.1 connectport=8787
-New-NetFirewallRule -DisplayName "Freefall phone remote (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress 100.64.0.0/10 -Action Allow
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8788 connectaddress=127.0.0.1 connectport=8787
+New-NetFirewallRule -DisplayName "Freefall phone remote (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8788 -RemoteAddress 100.64.0.0/10 -Action Allow
 ```
 
 Traffic on this path is HTTP inside Tailscale's encrypted WireGuard tunnel.
@@ -66,7 +67,7 @@ Use the address shown by `tailscale serve status`, usually
 `https://<pc>.<tailnet>.ts.net`. This gives the phone a trusted HTTPS URL and
 keeps the listener on loopback.
 
-Do **not** forward port 8787 from your router.
+Do **not** forward the phone ports (local 8787 or external 8788) from your router.
 
 ## 2. Install the Android app
 
@@ -169,7 +170,7 @@ screen capture and the mouse/keyboard work.
 - Access from another network requires the phone to be connected to Tailscale.
 - Prefer HTTPS via Tailscale Serve when possible; the direct Tailscale-IP path
   is encrypted by Tailscale but still uses HTTP.
-- Reset the pairing code if a phone is lost. Do not expose port 8787 publicly.
+- Reset the pairing code if a phone is lost. Do not expose ports 8787/8788 publicly.
 
 ## Troubleshooting
 
@@ -189,11 +190,18 @@ screen capture and the mouse/keyboard work.
   Response card and that the PC is running Freefall 0.6.0.0 or newer. Task
   replies are shown only after the agent has produced its `say`/`answer` reply.
 - **URL stopped working after a reinstall/network change** — re-run
-  `enable-tailnet-access.ps1`, or use the HTTPS Tailscale Serve address.
+  `enable-tailnet-access.ps1` and use the printed URL (external port 8788 by
+  default), or use the HTTPS Tailscale Serve address. Keep Windows Firewall
+  enabled so only Tailscale devices can reach it.
 - **Pairing expired** — the PC pairing was reset; pair again with the new code.
 
 ## Release history
 
+- **0.7.0.0 / Android 0.3.0** — named custom OpenAI-compatible API providers
+  with per-provider keys and connection tests; the Tailscale access helper now
+  uses a separate external port (default 8788) so its proxy can bind at boot
+  without colliding with Freefall's loopback server, with Windows Firewall
+  kept tailnet-only.
 - **0.6.0.0 / Android 0.3.0** — live response stream (spoken and written
   replies), background reply notifications while the app is running, fast-mode
   status and toggle in the phone app, redesigned Windows Behaviour settings.

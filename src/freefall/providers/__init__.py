@@ -6,7 +6,7 @@ import importlib
 import inspect
 from typing import Any
 
-from ..config import Config, ConfigError, split_spec
+from ..config import Config, ConfigError, is_custom_vendor, split_spec
 from .base import Frame, Message, Provider, ProviderError, StreamTiming, ToolSpec
 
 __all__ = ["get_provider", "VENDORS", "Provider", "Message", "Frame", "ToolSpec", "StreamTiming", "ProviderError"]
@@ -58,6 +58,11 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
     config = config or Config()
     vendor, model = split_spec(spec)
     mod_name = VENDORS.get(vendor)
+    # Settings can add named custom endpoints. They use the standard
+    # OpenAI-compatible Chat Completions adapter, never a guessed adapter for
+    # some other wire format.
+    if mod_name is None and is_custom_vendor(vendor):
+        mod_name = "openai_compatible"
     if mod_name is None:
         raise ConfigError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
     if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model

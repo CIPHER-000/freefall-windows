@@ -1555,6 +1555,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SPEC",
         help="the app's model choice: used unless the config file or the environment sets provider",
     )
+    serve.add_argument(
+        "--key-env",
+        action="append",
+        metavar="VENDOR=ENV",
+        help="read VENDOR's key from env var ENV (for example custom-my-gateway=FREEFALL_CUSTOM_..._API_KEY)",
+    )
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")

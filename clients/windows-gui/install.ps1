@@ -81,6 +81,30 @@ $serverTarget = Join-Path $installRoot "brain\python\Lib\site-packages\freefall\
 & (Join-Path $installRoot "brain\python\python.exe") -I (Join-Path $repo "clients\windows-gui\brain_nack_patch.py") $serverTarget
 if ($LASTEXITCODE -ne 0) { throw "The Windows brain takeover patch failed." }
 
+Write-Host "2c/4 Custom API provider core files in the brain"
+$coreSource = Join-Path $repo "src\freefall"
+$coreTarget = Join-Path $installRoot "brain\python\Lib\site-packages\freefall"
+$customCoreFiles = @(
+  "config.py",
+  "providers\__init__.py",
+  "providers\openai_compatible.py",
+  "providers\base.py",
+  "cli.py",
+  "safety\egress.py"
+)
+foreach ($relative in $customCoreFiles) {
+  $source = Join-Path $coreSource $relative
+  $target = Join-Path $coreTarget $relative
+  if (-not (Test-Path -LiteralPath $source)) { throw "Missing core source file: $source" }
+  if (-not (Test-Path -LiteralPath $target)) { throw "Missing installed core file: $target" }
+  $backup = "$target.msi-original"
+  if (-not (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $target -Destination $backup }
+  Copy-Item -LiteralPath $source -Destination $target -Force
+  $cache = Join-Path (Split-Path -Parent $target) "__pycache__"
+  $stem = [IO.Path]::GetFileNameWithoutExtension((Split-Path -Leaf $target))
+  Get-ChildItem -LiteralPath $cache -Filter "$stem.*.pyc" -ErrorAction SilentlyContinue | Remove-Item -Force
+}
+
 Write-Host "3/4 tray app"
 $guiDir = Join-Path $installRoot "gui"
 if (Test-Path -LiteralPath $guiDir) { Remove-Item -LiteralPath $guiDir -Recurse -Force }

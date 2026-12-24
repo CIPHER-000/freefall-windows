@@ -139,6 +139,31 @@ if (-not (Test-Path -LiteralPath $nackPatchSource)) {
   if ($LASTEXITCODE -ne 0) {
     throw "The Windows brain takeover patch failed."
   }
+  Write-Host "Adding the Custom API provider core files to the brain..."
+  $corePatchRoot = Join-Path $bundle "core\patch\freefall"
+  $coreTarget = Join-Path $installRoot "brain\python\Lib\site-packages\freefall"
+  $customCoreFiles = @(
+    "config.py",
+    "providers\__init__.py",
+    "providers\openai_compatible.py",
+    "providers\base.py",
+    "cli.py",
+    "safety\egress.py"
+  )
+  foreach ($relative in $customCoreFiles) {
+    $source = Join-Path $corePatchRoot $relative
+    $target = Join-Path $coreTarget $relative
+    if (-not (Test-Path -LiteralPath $source)) {
+      throw "The release bundle is incomplete: core\patch\freefall\$relative is missing."
+    }
+    if (-not (Test-Path -LiteralPath $target)) { throw "Missing installed core file: $target" }
+    $backup = "$target.msi-original"
+    if (-not (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $target -Destination $backup }
+    Copy-Item -LiteralPath $source -Destination $target -Force
+    $cache = Join-Path (Split-Path -Parent $target) "__pycache__"
+    $stem = [IO.Path]::GetFileNameWithoutExtension((Split-Path -Leaf $target))
+    Get-ChildItem -LiteralPath $cache -Filter "$stem.*.pyc" -ErrorAction SilentlyContinue | Remove-Item -Force
+  }
 
   Write-Host "Installing the Freefall tray app..."
   $guiDir = Join-Path $installRoot "gui"

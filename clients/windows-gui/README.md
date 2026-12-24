@@ -88,14 +88,15 @@ selected monitor; both are included in this build.
 
 For end users, download the Windows release ZIP from the repository's releases
 page and run `Setup.cmd`. The bundle contains the official Freefall Windows MSI,
-the tray app, the patched client, the brain fast-path fix and the Windows
-user-takeover patch. It installs the
+the tray app, the patched client, the brain fast-path fix, the Windows
+user-takeover patch and the core files for named custom API providers. It installs the
 core if needed, puts the tray app under `C:\Program Files\Freefall\gui`, points
 the Start menu and desktop shortcuts at it, and starts Freefall.
 
 From this source folder, run the developer installer from an elevated
 PowerShell. This replaces the installed client with the patched one, applies the
-Windows fast-path fix and takeover patch to the installed Python brain, copies the tray app to
+Windows fast-path fix, takeover patch and custom-provider core files to the
+installed Python brain, copies the tray app to
 `<Program Files>\Freefall\gui`, and points the Start menu's **Freefall**
 shortcut at the tray app. A **Freefall (terminal preview)** shortcut is kept for
 the original command-line flow.
@@ -159,6 +160,19 @@ the task does not end. If you are still busy, it waits briefly and tries again.
   environment variables (for example `DEEPSEEK_API_KEY`) and are never written
   to the app's JSON settings file. Switching providers clears the key field, so
   a key cannot be applied to the wrong provider.
+  The **Custom API Provider** option saves one or more named endpoints. Each
+  gets its own model ID, unique API-key variable and Windows user environment
+  variable, so profiles never overwrite each other. Freefall sends an
+  OpenAI-compatible **Chat Completions** request to
+  `<API base URL>/chat/completions`, so the endpoint must accept that request
+  shape and OpenAI image content parts (the planner sends screenshots). Extra
+  authentication headers, a different API shape, or servers that do not accept
+  images need an adapter of their own. Remote base URLs must use `https://`;
+  loopback addresses may use `http://`. Credentials are not accepted inside the
+  base URL. **Test connection** sends one small non-streaming Chat Completions
+  request with the current profile and key. Removing a provider clears its
+  saved API-key variable and consent; changing the endpoint, model, or display
+  name requires consent again, and the next task asks for it.
 - **Voice** — talk shortcut, microphone, spoken replies.
 - **Behaviour** — default mode, task time limit, the floating status pill,
   fast mode (local safety checks and lighter frames), and the Drive-mode,
@@ -189,10 +203,12 @@ The complete setup, controls, security notes and troubleshooting guide is
 3. Recommended: enable **Tailscale Serve** for your tailnet, then from an
    **Administrator** terminal run `tailscale serve --bg 8787`. Use the
    `https://<pc>.<tailnet>.ts.net` address shown by `tailscale serve status`.
-   If Serve is not enabled, an equivalent private option is to forward the
-   loopback port on the PC's Tailscale IP and allow that port only from
-   `100.64.0.0/10`; use `http://<pc-tailscale-ip>:8787`. Tailscale still encrypts
-   that connection. HTTPS Serve is preferred.
+   If Serve is not enabled, run the included `enable-tailnet-access.ps1` helper
+   as Administrator. It exposes the loopback server on an external port (default
+   8788) and allows that port only from `100.64.0.0/10`; use
+   `http://<pc-tailscale-ip>:8788`. Keep Windows Firewall enabled so only
+   Tailscale devices can reach it. Tailscale still encrypts that connection.
+   HTTPS Serve is preferred.
 4. Install the APK, enter the address and pairing code, and press Pair.
 
 The pairing code can be reset in the same settings section; that immediately

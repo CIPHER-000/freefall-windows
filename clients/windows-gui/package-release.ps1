@@ -39,6 +39,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot "release\Setup.cmd") -Destinatio
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "release\Install-Freefall-Windows.ps1") -Destination $releaseRoot
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "release\README-Windows.txt") -Destination $releaseRoot
 Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination (Join-Path $releaseRoot "LICENSE.txt")
+Copy-Item -LiteralPath (Join-Path $root "clients\android-remote\scripts\enable-tailnet-access.ps1") -Destination $releaseRoot
 
 Copy-Item -LiteralPath $gui -Destination (Join-Path $releaseRoot "gui") -Recurse
 New-Item -ItemType Directory -Force -Path (Join-Path $releaseRoot "client") | Out-Null
@@ -48,6 +49,22 @@ Copy-Item -LiteralPath (Join-Path $root "src\freefall\safety\gate.py") -Destinat
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "brain_nack_patch.py") -Destination (Join-Path $releaseRoot "brain_nack_patch.py")
 New-Item -ItemType Directory -Force -Path (Join-Path $releaseRoot "core") | Out-Null
 Copy-Item -LiteralPath $CoreMsi -Destination (Join-Path $releaseRoot "core\Freefall-windows-x64.msi")
+$corePatchRoot = Join-Path $releaseRoot "core\patch\freefall"
+$customCoreFiles = @(
+  "config.py",
+  "providers\__init__.py",
+  "providers\openai_compatible.py",
+  "providers\base.py",
+  "cli.py",
+  "safety\egress.py"
+)
+foreach ($relative in $customCoreFiles) {
+  $source = Join-Path $root "src\freefall\$relative"
+  $target = Join-Path $corePatchRoot $relative
+  if (-not (Test-Path -LiteralPath $source)) { throw "Missing core source file: $source" }
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+  Copy-Item -LiteralPath $source -Destination $target
+}
 
 if (Test-Path -LiteralPath $OutputZip) {
   Remove-Item -LiteralPath $OutputZip -Force
