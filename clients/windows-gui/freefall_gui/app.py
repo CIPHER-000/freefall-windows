@@ -1123,7 +1123,7 @@ class FreefallController(QObject):
             mode=use_mode,
             target=target_value,
             display=self.resolve_display(),
-            timeout_s=self.settings.task_timeout_s,
+            timeout_s=self.settings.runtime_limit_s,
         )
         if not started:
             self.popover.set_banner("Freefall could not start that task.", action="dismiss")

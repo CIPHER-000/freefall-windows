@@ -14,6 +14,7 @@ from .custom_providers import CUSTOM_PROVIDER_ID, CustomProvider, normalize_cust
 from .winenv import read_user_env
 
 PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+UNLIMITED_RUNTIME_SECONDS = 315_360_000  # 10-year practical infinity for "No time limit"
 
 
 def new_pairing_code() -> str:
@@ -77,6 +78,7 @@ class Settings:
     microphone: str = ""  # blank = system default; otherwise a sounddevice index or name
     display: int = 0  # 0 = automatic (target window, else the pointer's display)
     task_timeout_s: int = 180
+    unlimited_runtime: bool = True
     unlimited_turns: bool = True
     fast_mode: bool = True
     show_overlay: bool = True
@@ -124,6 +126,15 @@ class Settings:
         if self.info.local:
             return True
         return bool(read_user_env(self.info.env_var))
+
+    @property
+    def runtime_limit_s(self) -> int:
+        """The numeric budget sent to the brain and Rust client.
+
+        "No time limit" needs a positive budget on both interfaces; ten years
+        is effectively unlimited while keeping the timeout arithmetic safe.
+        """
+        return UNLIMITED_RUNTIME_SECONDS if self.unlimited_runtime else int(self.task_timeout_s)
 
     def custom_provider_by_id(self, provider_id: str) -> CustomProvider | None:
         return next((item for item in self.custom_providers if item.id == provider_id), None)
@@ -213,6 +224,7 @@ class Settings:
         if not self.model.strip():
             self.model = provider_for(self.provider).default_model
         self.task_timeout_s = max(10, min(int(self.task_timeout_s or 180), 900))
+        self.unlimited_runtime = bool(self.unlimited_runtime)
         self.hotkey = (self.hotkey or HOTKEY_DEFAULT).strip().lower()
         self.target_app = (self.target_app or "").strip()
         try:

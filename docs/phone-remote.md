@@ -197,6 +197,9 @@ screen capture and the mouse/keyboard work.
 
 ## Release history
 
+- **0.7.1.0 / Android 0.3.1** — Windows tasks have **No time limit** on by
+  default, so long-running work is no longer cut off at 15 minutes. The old
+  seconds limit remains available as an optional switch.
 - **0.7.0.1 / Android 0.3.1** — Android Remote automatically moves a saved
   direct PC address from port 8787 to 8788 when the newer helper responds, and
   falls back to 8787 for older PC setups. Existing pairings are preserved; no

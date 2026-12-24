@@ -180,7 +180,8 @@ def brain_launch(install: Install, settings: Settings, port: int, token: str) ->
         extra_env["FREEFALL_MAX_TURNS"] = "1000000"
     # Keep the brain's own run timeout in step with the app's
     # "Longest a task may run" setting instead of the brain's 120 s default.
-    extra_env["FREEFALL_MAX_SECONDS"] = str(max(1, int(settings.task_timeout_s)))
+    # "No time limit" uses a practical unlimited budget.
+    extra_env["FREEFALL_MAX_SECONDS"] = str(max(1, int(settings.runtime_limit_s)))
     if settings.fast_mode:
         # Skydive-style fast path: no per-action hosted decision round
         # trip, and the client captures smaller, fresher frames.

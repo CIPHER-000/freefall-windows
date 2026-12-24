@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -75,6 +76,18 @@ def _hint(text: str) -> QLabel:
     return label
 
 
+def _forward_wheel_to_scroll_page(widget: QWidget, event) -> bool:
+    """Let a settings page scroll even when the pointer is over a control."""
+    parent = widget.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QScrollArea):
+            QApplication.sendEvent(parent.viewport(), event)
+            event.accept()
+            return True
+        parent = parent.parentWidget()
+    return False
+
+
 class ToggleCheckBox(QCheckBox):
     """A compact label with a painted switch at the right edge."""
 
@@ -132,6 +145,12 @@ class ToggleCheckBox(QCheckBox):
 class ChevronComboBox(QComboBox):
     """A combo box with a visible chevron independent of the native theme."""
 
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt override
+        # A wheel over a scrollable settings page should scroll the page, not
+        # silently change a provider, mode, monitor or microphone.
+        if not _forward_wheel_to_scroll_page(self, event):
+            event.ignore()
+
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt override
         super().paintEvent(event)
         painter = QPainter(self)
@@ -141,6 +160,14 @@ class ChevronComboBox(QComboBox):
         y = self.height() / 2
         painter.drawLine(QPointF(x - 4, y - 2), QPointF(x, y + 2))
         painter.drawLine(QPointF(x, y + 2), QPointF(x + 4, y - 2))
+
+
+class NoWheelSpinBox(QSpinBox):
+    """A number field that never changes from a page scroll."""
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt override
+        if not _forward_wheel_to_scroll_page(self, event):
+            event.ignore()
 
 
 class _ProbeBridge(QObject):
@@ -445,17 +472,20 @@ class SettingsDialog(QDialog):
 
         card, body = self._card("LIMITS")
         body.addWidget(_label("Longest a task may run"))
-        self.seconds_spin = QSpinBox()
+        self.seconds_spin = NoWheelSpinBox()
         self.seconds_spin.setRange(10, 900)
         self.seconds_spin.setSingleStep(10)
         self.seconds_spin.setSuffix(" seconds")
         body.addWidget(self.seconds_spin)
+        self.unlimited_runtime_check = ToggleCheckBox("No time limit")
+        self.unlimited_runtime_check.toggled.connect(self._runtime_limit_toggled)
+        body.addWidget(self.unlimited_runtime_check)
         self.unlimited_turns_check = ToggleCheckBox("No limit on planning turns")
         body.addWidget(self.unlimited_turns_check)
         body.addWidget(
             _hint(
-                "Keep planning until the task finishes, you stop it, or this time limit is reached. "
-                "Safety checks still apply."
+                "With No time limit on, a task runs until it finishes or you stop it. Turn it off "
+                "to use the seconds above. Planning-turn limits and safety checks still apply."
             )
         )
         layout.addWidget(card)
@@ -511,7 +541,7 @@ class SettingsDialog(QDialog):
         port_row = QHBoxLayout()
         port_row.setSpacing(12)
         port_row.addWidget(_label("Local server port"))
-        self.phone_port_spin = QSpinBox()
+        self.phone_port_spin = NoWheelSpinBox()
         self.phone_port_spin.setRange(1024, 65535)
         self.phone_port_spin.setSuffix(" port")
         port_row.addWidget(self.phone_port_spin, 1)
@@ -861,6 +891,8 @@ class SettingsDialog(QDialog):
             self.mode_combo.setCurrentIndex(mode_index)
         self._mode_hint()
         self.seconds_spin.setValue(int(settings.task_timeout_s))
+        self.unlimited_runtime_check.setChecked(bool(getattr(settings, "unlimited_runtime", True)))
+        self._runtime_limit_toggled(self.unlimited_runtime_check.isChecked())
         self.unlimited_turns_check.setChecked(bool(settings.unlimited_turns))
         self.fast_mode_check.setChecked(bool(settings.fast_mode))
         self.overlay_check.setChecked(settings.show_overlay)
@@ -1028,6 +1060,9 @@ class SettingsDialog(QDialog):
         mode = str(self.mode_combo.currentData() or "")
         help_text = next((help_ for name, _label, help_ in MODES if name == mode), "")
         self.mode_hint.setText(help_text)
+
+    def _runtime_limit_toggled(self, checked: bool) -> None:
+        self.seconds_spin.setEnabled(not checked)
 
     def _forget_consent(self) -> None:
         self.out_reset_consent = True
@@ -1202,6 +1237,7 @@ class SettingsDialog(QDialog):
         settings.speak_replies = self.speak_check.isChecked()
         settings.mode = str(self.mode_combo.currentData() or "dry-run")
         settings.task_timeout_s = int(self.seconds_spin.value())
+        settings.unlimited_runtime = self.unlimited_runtime_check.isChecked()
         settings.unlimited_turns = self.unlimited_turns_check.isChecked()
         settings.fast_mode = self.fast_mode_check.isChecked()
         settings.show_overlay = self.overlay_check.isChecked()

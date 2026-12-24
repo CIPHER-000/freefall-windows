@@ -141,8 +141,9 @@ the extra `gui` folder or the patched client/brain files.
    default and is dangerous, because it also approves sends, deletes and closes.
    The popover hides while a task runs so it cannot cover the target app; if it
    was open when the task started it returns with the result. Planning turns
-   have **no fixed cap** by default; the longest-a-task limit, the repetition
-   guard, safety checks and **Esc twice** still stop a run. While a task is
+   have **no fixed cap** by default; the task-time limit is off by default.
+   The repetition guard, safety checks and **Esc twice** still stop a run.
+   While a task is
    working, hold the talk shortcut to speak a correction: releasing stops that
    run and re-plans from the current screen with the original task plus your
    correction. Saying only "stop" or "cancel" stops it without re-planning.
@@ -174,7 +175,8 @@ the task does not end. If you are still busy, it waits briefly and tries again.
   saved API-key variable and consent; changing the endpoint, model, or display
   name requires consent again, and the next task asks for it.
 - **Voice** — talk shortcut, microphone, spoken replies.
-- **Behaviour** — default mode, task time limit, the floating status pill,
+- **Behaviour** — default mode, task time limit (off by default; tasks run until
+  finished or stopped), the floating status pill,
   fast mode (local safety checks and lighter frames), and the Drive-mode,
   auto-approve and no-turn-limit switches, plus the full-screen capture display
   (automatic, or a specific monitor), and the floating-button switch and
