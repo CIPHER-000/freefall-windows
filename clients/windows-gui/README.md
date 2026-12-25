@@ -143,6 +143,10 @@ the extra `gui` folder or the patched client/brain files.
    was open when the task started it returns with the result. Planning turns
    have **no fixed cap** by default; the task-time limit is off by default.
    The repetition guard, safety checks and **Esc twice** still stop a run.
+   The planner is also told to stop immediately when the requested result is
+   achieved and to ask with `say` when it is unsure; a repeated action that
+   keeps returning the screen to an earlier state stops the run and asks for
+   guidance instead of looping.
    While a task is
    working, hold the talk shortcut to speak a correction: releasing stops that
    run and re-plans from the current screen with the original task plus your

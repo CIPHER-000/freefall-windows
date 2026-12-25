@@ -51,6 +51,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $releaseRoot "core") | Out-
 Copy-Item -LiteralPath $CoreMsi -Destination (Join-Path $releaseRoot "core\Freefall-windows-x64.msi")
 $corePatchRoot = Join-Path $releaseRoot "core\patch\freefall"
 $customCoreFiles = @(
+  "brain\loop.py",
+  "brain\prompt.py",
   "config.py",
   "providers\__init__.py",
   "providers\openai_compatible.py",

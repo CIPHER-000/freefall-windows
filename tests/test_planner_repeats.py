@@ -8,7 +8,7 @@ from freefall.config import Config
 from freefall.providers.fake import FakeProvider
 from freefall.server.session import Session
 from freefall.types import Frame
-from test_brain import _clicks, _live, _screen_moves_after_each_action
+from test_brain import DISPLAY, _clicks, _live, _screen_moves_after_each_action
 
 
 @pytest.mark.parametrize("limit", [3, 6])
@@ -72,6 +72,33 @@ def test_different_text_after_two_attempts_is_still_a_new_action():
     brain, _, backend, _ = _live(['type "one"\n', 'type "one"\n', 'type "two"\n'], max_turns=3)
     asyncio.run(brain.run("fill the box"))
     assert [e.text for e in backend.posted if e.kind == "unicode"] == ["one", "one", "two"]
+
+
+def test_repeated_action_returning_to_the_same_screen_stops():
+    brain, provider, backend, _ = _live("press return\n", max_turns=8)
+    brain.ring.push(Frame(b"screenA", 1280, 831, brain.ring.newest().t, display=DISPLAY))
+    run = brain.executor.execute
+    state = {"a": True}
+
+    async def execute(cmd, frame):
+        result = await run(cmd, frame)
+        state["a"] = not state["a"]
+        brain.ring.push(
+            Frame(
+                b"screenA" if state["a"] else b"screenB",
+                1280,
+                831,
+                brain.ring.newest().t,
+                display=DISPLAY,
+            )
+        )
+        return result
+
+    brain.executor.execute = execute
+    brain._frame_signature = lambda frame: (frame.width, frame.height, frame.jpeg) if frame is not None else None
+    result = asyncio.run(brain.run("refresh once"))
+    assert result.status == "stuck" and result.turns == 4
+    assert "returning the screen" in result.error
 
 
 @pytest.mark.parametrize("rest", ["", 'click 30 10\ndone "selected"\n'])

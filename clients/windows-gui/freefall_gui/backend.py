@@ -126,6 +126,26 @@ class Task:
         return sum(1 for row in self.results if not row.get("ok"))
 
 
+def _decorate_task_error(task: Task) -> None:
+    """Add the most specific client error the GUI kept, and ask for guidance
+    when the brain stopped because the same actions kept repeating."""
+    if task.success or task.error.startswith("reading the Freefall client failed"):
+        return
+    failed = [
+        f"{row.get('id', 'command')}: {str(row.get('error') or '').strip()}"
+        for row in task.results
+        if not row.get("ok") and row.get("error")
+    ]
+    if failed and failed[-1] not in task.error:
+        detail = failed[-1][:300]
+        task.error = f"{task.error}: {detail}" if task.error else detail
+    if any(
+        phrase in task.error
+        for phrase in ("kept repeating", "kept returning", "toggling the screen")
+    ) and "Please tell me" not in task.error:
+        task.error += " Please tell me what you'd like me to do next."
+
+
 class Install:
     """The installed Freefall files used by the tray app."""
 
@@ -568,6 +588,7 @@ class TaskRunner(QObject):
                         task.error = brain_errors[-1]
                     else:
                         task.error = errors[0][7:].strip() if errors else f"the client exited with code {code}"
+            _decorate_task_error(task)
             self.finished.emit(task)
 
     def _parse(self, task: Task, line: str) -> None:

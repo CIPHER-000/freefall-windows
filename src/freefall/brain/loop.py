@@ -524,6 +524,13 @@ class Brain:
         # right after an action: a video, a ticker, an animated ad.
         self._changing_areas: list[list[int]] = []
         self._repeat_blocked: list[str] = []  # display lines for the stuck result
+        # A click can loop without the screen standing still (a select-all
+        # checkbox toggling). Keep the state before each turn and a small
+        # click-target streak so that a recurrence of the earlier state is
+        # recognised as a toggle loop.
+        self._turn_pre_sig: tuple[int, int, bytes] | None = None
+        self._prev_turn_pre_sig: tuple[int, int, bytes] | None = None
+        self._action_cycle_streak = 0
 
     # ------------------------------------------------------------------ utils
     def _log(self, type_: str, **fields) -> None:
@@ -2013,6 +2020,40 @@ class Brain:
         no pointing or inspecting, no done."""
         return "say" in self._turn_verbs and self._turn_verbs <= {"say", "note", "task"}
 
+    @staticmethod
+    def _frame_signature(frame) -> tuple[int, int, bytes] | None:
+        """A coarse grayscale fingerprint used only to recognise a screen
+        returning to an earlier state. Cursor movement and compression noise
+        stay well below the threshold; a changed selection does not."""
+        if frame is None or not getattr(frame, "jpeg", None):
+            return None
+        try:
+            from io import BytesIO
+            from PIL import Image
+            img = Image.open(BytesIO(frame.jpeg)).convert("L").resize((160, 90))
+            return (frame.width, frame.height, img.tobytes())
+        except Exception:
+            return None
+
+    @staticmethod
+    def _same_frame_signature(a, b) -> bool:
+        if a is None or b is None or a[:2] != b[:2]:
+            return False
+        pa, pb = a[2], b[2]
+        if len(pa) != len(pb):
+            return False
+        changed = sum(1 for x, y in zip(pa, pb) if abs(x - y) > 16)
+        return changed / len(pa) < 0.02
+
+    @staticmethod
+    def _click_targets(actions: list[str]) -> set[tuple[int, int]]:
+        targets: set[tuple[int, int]] = set()
+        for line in actions:
+            m = re.match(r"^(?:click|doubleclick|rightclick|clickhold)\s+(\d+)\s+(\d+)", line)
+            if m:
+                targets.add((int(m.group(1)), int(m.group(2))))
+        return targets
+
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
         turns ran these same actions and this turn is starting a third copy."""
@@ -2029,6 +2070,7 @@ class Brain:
         progress, not stuck."""
         acts = self._turn_actions
         if not acts:
+            self._prev_turn_pre_sig = self._turn_pre_sig
             # A refused line is never recorded as an action, so a planner that
             # keeps writing one (`press win+r` in Background mode) used to burn
             # every turn and end as max_turns with nothing sent (public #1226).
@@ -2043,6 +2085,25 @@ class Brain:
         # Counted, not timed: a changed frame pushed during the turn can carry
         # the same clock reading as the turn's start where the clock is coarse.
         moved = changes0 is not None and getattr(self.ring, "changes", changes0) > changes0
+        cycle = False
+        if moved and (self._click_targets(acts) & self._click_targets(self._prev_actions) or acts == self._prev_actions):
+            current_sig = self._frame_signature(self.ring.newest())
+            cycle = self._same_frame_signature(current_sig, self._prev_turn_pre_sig)
+        if cycle:
+            self._action_cycle_streak += 1
+            self.feedback.append(
+                "The screen returned to its previous state after the same action(s) again: that is a loop, "
+                "not progress. Do not repeat those actions. If a one-step bulk control exists, use it; "
+                "otherwise stop and ask the user with say."
+            )
+            self._prev_turn_pre_sig = self._turn_pre_sig
+            if self._action_cycle_streak >= 3:
+                result.status = "stuck"
+                result.error = "the same actions kept returning the screen to an earlier state; stopped to avoid a loop"
+                return True
+        else:
+            self._action_cycle_streak = 0
+            self._prev_turn_pre_sig = self._turn_pre_sig
         if acts == self._prev_actions and not moved:
             self._repeat_streak += 1
         else:
@@ -2411,6 +2472,7 @@ class Brain:
             self._turn_verbs = set()
             self._turn_actions, self._repeat_blocked = [], []
             changes0 = getattr(self.ring, "changes", None)
+            self._turn_pre_sig = self._frame_signature(self.ring.newest())
             self._model_failed = False
             self._turn_commands = 0
             # _turn hands these to the model and clears them; a turn planned

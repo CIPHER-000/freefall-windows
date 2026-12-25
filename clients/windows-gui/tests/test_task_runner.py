@@ -60,3 +60,18 @@ def test_starting_a_task_advances_the_run_id(monkeypatch):
         timeout_s=10,
     )
     assert runner._run_id == 1
+
+
+def test_failure_includes_the_failed_result_error():
+    task = backend.Task(text="open something", mode="drive", target=None)
+    task.error = "stopped: Task stopped: command failed or denied"
+    task.results.append({"id": "c_0012", "ok": False, "error": "bad_command: no point for the click"})
+    backend._decorate_task_error(task)
+    assert "c_0012: bad_command: no point for the click" in task.error
+
+
+def test_loop_failure_asks_the_user_for_guidance():
+    task = backend.Task(text="refresh once", mode="drive", target=None)
+    task.error = "stuck: Stopped: the same actions kept repeating without progress"
+    backend._decorate_task_error(task)
+    assert task.error.endswith("Please tell me what you'd like me to do next.")

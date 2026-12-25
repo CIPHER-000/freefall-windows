@@ -139,10 +139,12 @@ if (-not (Test-Path -LiteralPath $nackPatchSource)) {
   if ($LASTEXITCODE -ne 0) {
     throw "The Windows brain takeover patch failed."
   }
-  Write-Host "Adding the Custom API provider core files to the brain..."
+  Write-Host "Adding the patched core files to the brain..."
   $corePatchRoot = Join-Path $bundle "core\patch\freefall"
   $coreTarget = Join-Path $installRoot "brain\python\Lib\site-packages\freefall"
   $customCoreFiles = @(
+    "brain\loop.py",
+    "brain\prompt.py",
     "config.py",
     "providers\__init__.py",
     "providers\openai_compatible.py",

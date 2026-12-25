@@ -198,6 +198,10 @@ screen capture and the mouse/keyboard work.
 
 ## Release history
 
+- **0.7.2.0 / Android 0.3.2** — stronger completion and clarification rules
+  for the planner, a generalized repeated-action/recurring-screen loop guard
+  that stops runaway tasks and asks for guidance, and more detailed failure
+  errors from failed commands. Windows-only change; Android APK is unchanged.
 - **0.7.1.1 / Android 0.3.2** — fixes a correction/restart race where the old
   run's delayed force-kill could terminate the replacement run with exit code
   15. Android 0.3.2 adds pull-to-refresh for Live Response and Recent and
