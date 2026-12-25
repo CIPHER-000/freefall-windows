@@ -419,6 +419,7 @@ class TaskRunner(QObject):
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._stopping = False
+        self._run_id = 0
         self._lock = threading.Lock()
         self._pending_confirm: dict[str, Any] | None = None
 
@@ -478,6 +479,8 @@ class TaskRunner(QObject):
         )
         if extra_env:
             env.update(extra_env)
+        with self._lock:
+            self._run_id += 1
         self._stop.clear()
         self._stopping = False
         self.task = Task(text=text, mode=mode, target=target)
@@ -619,19 +622,33 @@ class TaskRunner(QObject):
         self._stopping = True
         self._stop.set()
         from .winenv import send_escape_twice
+        with self._lock:
+            run_id = self._run_id
 
         if self._pending_confirm is not None:
             self.answer_confirm(False)
         send_escape_twice()
 
-        def force() -> None:
-            time.sleep(3.0)
-            with self._lock:
-                process = self.proc
-            if process is not None and process.poll() is None:
-                _kill_tree(process.pid)
+        threading.Thread(
+            target=self._force_stop,
+            args=(run_id,),
+            name="freefall-task-stop",
+            daemon=True,
+        ).start()
 
-        threading.Thread(target=force, name="freefall-task-stop", daemon=True).start()
+    def _force_stop(self, run_id: int) -> None:
+        """Kill only the run that was active when stop() was called.
+
+        A correction stops the old client and starts a replacement immediately.
+        This timer must not wake up later and kill that replacement.
+        """
+        time.sleep(3.0)
+        with self._lock:
+            if self._run_id != run_id:
+                return
+            process = self.proc
+        if process is not None and process.poll() is None:
+            _kill_tree(process.pid)
 
     def answer_confirm(self, approved: bool) -> bool:
         """Send one yes/no answer to the client's pending confirm-request."""

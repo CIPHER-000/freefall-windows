@@ -76,7 +76,7 @@ Download the APK from the
 install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.1.apk
+adb install -r -g Freefall-Remote-Android-0.3.2.apk
 ```
 
 `-g` grants the microphone permission at install time. On the phone, allow
@@ -131,11 +131,12 @@ running, the card shows:
 If the agent finishes without an explicit spoken or written reply, the final
 done summary is forwarded to the card as the reply.
 
-The card watches the PC over an authenticated Server-Sent Events stream, so
-there is no manual refresh and no need to look at the PC screen. It replays
-recent responses when the app reconnects. If the app is in the background,
-new replies also arrive as Android notifications (notifications must be
-allowed for Freefall Remote).
+The card watches the PC over an authenticated Server-Sent Events stream and
+replays recent responses when the app reconnects. If it ever looks stale, pull
+down at the top of the page to refresh state, Recent and the Live Response card
+without restarting the app. If the app is in the background, new replies also
+arrive as Android notifications (notifications must be allowed for Freefall
+Remote).
 
 The same card has a **Fast mode on PC** switch. Turning it off/on changes the
 PC's fast-mode setting and restarts the PC brain. The switch is disabled while
@@ -197,6 +198,10 @@ screen capture and the mouse/keyboard work.
 
 ## Release history
 
+- **0.7.1.1 / Android 0.3.2** — fixes a correction/restart race where the old
+  run's delayed force-kill could terminate the replacement run with exit code
+  15. Android 0.3.2 adds pull-to-refresh for Live Response and Recent and
+  defaults a bare Tailscale `100.x:8788` address to `http://`.
 - **0.7.1.0 / Android 0.3.1** — Windows tasks have **No time limit** on by
   default, so long-running work is no longer cut off at 15 minutes. The old
   seconds limit remains available as an optional switch.

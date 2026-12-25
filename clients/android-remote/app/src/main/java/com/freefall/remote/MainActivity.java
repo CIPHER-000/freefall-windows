@@ -25,6 +25,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -32,6 +33,7 @@ import android.view.Window;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -69,6 +71,8 @@ public class MainActivity extends Activity {
     private static final int COLOR_BLUE = Color.parseColor("#2563EB");
     private static final int COLOR_BG = Color.parseColor("#F8FAFC");
     private static final int COLOR_CARD = Color.parseColor("#FFFFFF");
+    private static final String LOG_TAG = "FreefallRemote";
+    private static final int REFRESH_PULL_DP = 72;
 
     private EditText urlInput;
     private EditText codeInput;
@@ -86,6 +90,8 @@ public class MainActivity extends Activity {
     private LinearLayout responseList;
     private TextView responseEmpty;
     private Switch fastModeSwitch;
+    private TextView refreshHint;
+    private ProgressBar refreshProgress;
 
     private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -112,6 +118,10 @@ public class MainActivity extends Activity {
     private volatile boolean destroyed = false;
     private volatile boolean recording = false;
     private volatile boolean busy = false;
+    private boolean refreshing = false;
+    private boolean refreshPulling = false;
+    private boolean refreshStartedInResponse = false;
+    private float refreshDownY = 0f;
 
     private AudioRecord recorder;
     private Thread recordThread;
@@ -214,6 +224,20 @@ public class MainActivity extends Activity {
         root.addView(title);
         TextView subtitle = text("Talk to Freefall on your PC from your phone.", 14, COLOR_MUTED, false);
         addWithTop(root, subtitle, 4);
+
+        LinearLayout refreshRow = new LinearLayout(this);
+        refreshRow.setOrientation(LinearLayout.HORIZONTAL);
+        refreshRow.setGravity(Gravity.CENTER_VERTICAL);
+        refreshProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        refreshProgress.setIndeterminate(true);
+        refreshProgress.setVisibility(View.GONE);
+        refreshRow.addView(refreshProgress, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        refreshHint = hint("Pull down at the top to refresh");
+        LinearLayout.LayoutParams refreshHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        refreshHintParams.leftMargin = dp(8);
+        refreshRow.addView(refreshHint, refreshHintParams);
+        addWithTop(root, refreshRow, 8);
 
         statusText = text("Starting...", 14, COLOR_BLUE, true);
         addWithTop(root, statusText, 16);
@@ -418,6 +442,97 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                refreshDownY = event.getRawY();
+                refreshPulling = false;
+                refreshStartedInResponse = pointInView(responseScroll, event.getRawX(), event.getRawY());
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!refreshing && !refreshPulling && pageScroll != null
+                        && pageScroll.getScrollY() <= 0
+                        && (!refreshStartedInResponse
+                        || (responseScroll != null && responseScroll.getScrollY() <= 0))
+                        && event.getRawY() - refreshDownY > dp(REFRESH_PULL_DP)) {
+                    refreshPulling = true;
+                    refreshFromPc();
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                refreshPulling = false;
+                break;
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean pointInView(View view, float rawX, float rawY) {
+        if (view == null) return false;
+        int[] location = new int[2];
+        view.getLocationOnScreen(location);
+        return rawX >= location[0] && rawX <= location[0] + view.getWidth()
+                && rawY >= location[1] && rawY <= location[1] + view.getHeight();
+    }
+
+    private void setRefreshingUi(boolean active) {
+        if (refreshProgress != null) {
+            refreshProgress.setVisibility(active ? View.VISIBLE : View.GONE);
+        }
+        if (refreshHint != null) {
+            refreshHint.setText(active ? "Refreshing..." : "Pull down at the top to refresh");
+        }
+    }
+
+    private void refreshFromPc() {
+        if (destroyed || refreshing) return;
+        if (!hasConnection()) {
+            setStatus("Pair with the PC first.");
+            return;
+        }
+        refreshing = true;
+        setRefreshingUi(true);
+        setStatus("Refreshing...");
+        Log.i(LOG_TAG, "manual refresh");
+        stopResponseStream();
+        responseFeedId = "";
+        responseLastId = 0;
+        resetResponseView();
+        startResponseStream();
+        io.execute(() -> {
+            ApiResult result = null;
+            String error = null;
+            try {
+                result = request("GET", "/api/state", null, "application/json");
+            } catch (Exception exc) {
+                error = exc.getMessage();
+            }
+            final ApiResult finalResult = result;
+            final String finalError = error;
+            ui(() -> {
+                if (finalResult != null) {
+                    if (finalResult.status == 401) {
+                        token = "";
+                        prefs.edit().remove(KEY_TOKEN).apply();
+                        stopResponseStream();
+                        setResponseState("Pairing expired");
+                        setStatus("Pairing expired. Enter the new code from the PC and press Pair.");
+                    } else {
+                        applyState(finalResult);
+                    }
+                } else {
+                    setStatus("Refresh failed: " + finalError);
+                }
+                refreshing = false;
+                setRefreshingUi(false);
+                Log.i(LOG_TAG, "manual refresh complete");
+            });
+        });
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         activityResumed = true;
@@ -517,7 +632,11 @@ public class MainActivity extends Activity {
             setStatus("Enter the PC address and pairing code.");
             return;
         }
-        if (!enteredBase.contains("://")) enteredBase = "https://" + enteredBase;
+        if (!enteredBase.contains("://")) {
+            boolean tailscaleIp = enteredBase.matches(
+                    "^100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.\\d{1,3}\\.\\d{1,3}(?::\\d+)?(?:/.*)?$");
+            enteredBase = (tailscaleIp ? "http://" : "https://") + enteredBase;
+        }
         while (enteredBase.endsWith("/")) enteredBase = enteredBase.substring(0, enteredBase.length() - 1);
         try {
             new URL(enteredBase);
@@ -754,6 +873,14 @@ public class MainActivity extends Activity {
                 if (pageScroll != null) pageScroll.scrollTo(0, pageY);
             });
         }
+    }
+
+    private void resetResponseView() {
+        if (responseList == null) return;
+        responseList.removeAllViews();
+        responseEmpty = text("Replies from Freefall will appear here.", 13, COLOR_MUTED, false);
+        responseEmpty.setPadding(dp(2), dp(6), dp(2), dp(6));
+        responseList.addView(responseEmpty);
     }
 
     private void handleResponseEvent(String data) {

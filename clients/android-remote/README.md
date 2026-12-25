@@ -40,7 +40,7 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 Install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.1.apk
+adb install -r -g Freefall-Remote-Android-0.3.2.apk
 ```
 
 `-g` grants the microphone permission at install time.
@@ -71,10 +71,12 @@ adb install -r -g Freefall-Remote-Android-0.3.1.apk
    `http://100.x.y.z:8788`. The firewall rule allows only `100.64.0.0/10`;
    keep Windows Firewall enabled. This is still inside Tailscale's encrypted
    tunnel, but prefer the HTTPS Serve address when available.
-   Android Remote 0.3.1 automatically uses `:8788` when a saved direct address
+   Android Remote 0.3.2 automatically uses `:8788` when a saved direct address
    is on `:8787` and the newer helper answers; it falls back to `:8787` for PCs
    still running the older helper. No PC CONNECTION edit is needed, and updating
-   the APK keeps the existing pairing.
+   the APK keeps the existing pairing. A bare Tailscale address such as
+   `100.x.y.z:8788` now defaults to `http://`; use `https://` only for a
+   Tailscale Serve `.ts.net` address.
 4. Install the APK on the phone. Enter the address and pairing code, then press
    **Pair phone**.
 5. Type a task or hold **Hold to talk**. While a task is running, sending a
@@ -107,6 +109,11 @@ With the app connected to Freefall for Windows 0.6.0.0 or newer, a
 Server-Sent Events stream. It shows your request, the agent's `say` or `answer`
 reply as it arrives, and a small completion/failure line. Recent messages are
 replayed when the app reconnects.
+
+Pull down at the top of the page to refresh immediately. This reloads the
+current state and Recent list, clears and rebuilds the Live Response card from
+the PC's recent response feed, and reconnects the stream if it was stuck. A
+small indicator at the top shows Refreshing while it works.
 
 If the app is in the background, replies also arrive as Android notifications
 (notifications must be allowed). The stream runs while the app process is alive;

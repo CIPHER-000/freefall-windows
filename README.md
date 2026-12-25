@@ -41,6 +41,7 @@
 - **Fast mode.** A switch on the phone and in Windows Behaviour settings skips the extra hosted safety-model call per action and lightens screen frames. It is an incremental speed win; the turn-based planner is still the main latency.
 - **Named custom API providers.** Settings > Models can save one or more OpenAI-compatible Chat Completions endpoints with their own provider name, base URL, model ID, API key and connection test. Each provider gets a unique Windows user-environment key variable; keys never go into the app's JSON settings.
 - **No task time limit by default.** Long-running tasks can keep going for hours without the old 15-minute runtime cap; the old limit remains available as an optional switch.
+- **Pull-to-refresh on Android.** Pull down at the top of the phone app to reload Live Response and Recent from the PC without restarting the app.
 - **Less stopping during help.** Touching the PC's mouse or keyboard now pauses/re-plans the current task instead of ending it. **Esc twice** or **Stop** is the explicit stop.
 - **A complete installer.** `Freefall-Windows-Setup.zip` bundles the official upstream Windows core MSI, the patched Rust client, the tray app and the installed-brain patches. End users do not need Python or Rust.
 
@@ -81,12 +82,12 @@ Requirements: Android 8.0 or newer. Full setup, controls, security notes and tro
 - [Windows tray app — features, build and known limits](clients/windows-gui/README.md)
 - [Android remote — build and setup](clients/android-remote/README.md)
 - [Phone remote guide — Tailscale, pairing, floating button, live responses](docs/phone-remote.md)
-- [Release notes for 0.7.1.0](https://github.com/CIPHER-000/freefall-windows/releases/tag/windows-v0.7.1.0)
+- [Release notes for 0.7.1.1](https://github.com/CIPHER-000/freefall-windows/releases/tag/windows-v0.7.1.1)
 - [Upstream Freefall README](UPSTREAM-README.md)
 
 ## Status and limits
 
-- Current release: **Windows 0.7.1.0** and **Android 0.3.1**.
+- Current release: **Windows 0.7.1.1** and **Android 0.3.2**.
 - The planner path is still **turn-based**: screenshots are sent to the model, then commands are streamed back and executed. The next major speed step is a realtime/Skydive-class model path for a later release.
 - Phone replies are text and notifications. Spoken phone replies are not implemented yet.
 - Upstream macOS/Linux features and documentation remain in the upstream project; this fork's packaging and focus are Windows and Android.
