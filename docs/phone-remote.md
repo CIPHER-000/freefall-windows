@@ -76,7 +76,7 @@ Download the APK from the
 install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.2.apk
+adb install -r -g Freefall-Remote-Android-0.3.3.apk
 ```
 
 `-g` grants the microphone permission at install time. On the phone, allow
@@ -198,6 +198,9 @@ screen capture and the mouse/keyboard work.
 
 ## Release history
 
+- **0.7.2.1 / Android 0.3.3** — the Android Live Response card now scrolls
+  independently, shows a scrollbar, and preserves your reading position when
+  new replies arrive. Windows has no functional change in this release.
 - **0.7.2.0 / Android 0.3.2** — stronger completion and clarification rules
   for the planner, a generalized repeated-action/recurring-screen loop guard
   that stops runaway tasks and asks for guidance, and more detailed failure

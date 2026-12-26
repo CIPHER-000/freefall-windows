@@ -207,7 +207,19 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new ScrollView(this) {
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent event) {
+                // Do not steal a vertical drag that starts inside the Live
+                // Response feed. That feed is its own scroll view and must be
+                // able to show the full text of long replies.
+                if (responseScroll != null
+                        && pointInView(responseScroll, event.getRawX(), event.getRawY())) {
+                    return false;
+                }
+                return super.onInterceptTouchEvent(event);
+            }
+        };
         pageScroll = scroll;
         scroll.setBackgroundColor(COLOR_BG);
         scroll.setFillViewport(true);
@@ -258,8 +270,20 @@ public class MainActivity extends Activity {
         responseCard.addView(responseHeader);
         responseScroll = new ScrollView(this);
         responseScroll.setFillViewport(true);
+        responseScroll.setVerticalScrollBarEnabled(true);
+        responseScroll.setScrollbarFadingEnabled(false);
+        responseScroll.setNestedScrollingEnabled(true);
+        responseScroll.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                view.getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                view.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
         LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(176));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(220));
         scrollParams.topMargin = dp(8);
         responseCard.addView(responseScroll, scrollParams);
         responseList = new LinearLayout(this);
@@ -833,6 +857,8 @@ public class MainActivity extends Activity {
 
     private void addResponseEvent(String kind, String text) {
         if (responseList == null || destroyed) return;
+        final boolean wasAtBottom = responseScroll == null || !responseScroll.canScrollVertically(1);
+        final int previousScrollY = responseScroll == null ? 0 : responseScroll.getScrollY();
         if (responseEmpty != null) {
             responseList.removeView(responseEmpty);
             responseEmpty = null;
@@ -869,7 +895,11 @@ public class MainActivity extends Activity {
             // Scroll only the inner reply list. fullScroll() can propagate a
             // nested scroll to the outer page and jump the task form away.
             responseScroll.post(() -> {
-                responseScroll.scrollTo(0, responseList.getHeight());
+                if (wasAtBottom) {
+                    responseScroll.scrollTo(0, responseList.getHeight());
+                } else {
+                    responseScroll.scrollTo(0, previousScrollY);
+                }
                 if (pageScroll != null) pageScroll.scrollTo(0, pageY);
             });
         }
