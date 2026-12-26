@@ -39,6 +39,7 @@
 - **Live response stream.** A Live Response card on the phone shows your request, the agent's spoken (`say`) or written (`answer`) replies, and a completion line. If the agent ends with only a `done` summary, that summary is forwarded as the reply.
 - **Background reply notifications.** While the Android app process is alive, replies also arrive as notifications, so you can use other apps.
 - **Fast mode.** A switch on the phone and in Windows Behaviour settings skips the extra hosted safety-model call per action and lightens screen frames. It is an incremental speed win; the turn-based planner is still the main latency.
+- **Phone PC-access control.** The phone shows whether the PC is in **Drive** (full PC access) or **Background** (one app only). If it is limited, tap the line to switch the PC to Drive without touching Windows.
 - **Named custom API providers.** Settings > Models can save one or more OpenAI-compatible Chat Completions endpoints with their own provider name, base URL, model ID, API key and connection test. Each provider gets a unique Windows user-environment key variable; keys never go into the app's JSON settings.
 - **No task time limit by default.** Long-running tasks can keep going for hours without the old 15-minute runtime cap; the old limit remains available as an optional switch.
 - **Runaway-loop guard and clarification.** The planner is told to write `done` immediately when the requested result is achieved and to ask with `say` when it is unsure. Repeated actions that keep returning the screen to an earlier state now stop the run and ask the user for guidance.
@@ -54,7 +55,7 @@
 1. Download the [latest Windows setup ZIP](https://github.com/CIPHER-000/freefall-windows/releases/latest/download/Freefall-Windows-Setup.zip) and extract the whole archive.
 2. Run `Setup.cmd` and accept the Windows administrator prompt. The setup installs the core if needed, the patched client, the tray app and shortcuts.
 3. Start **Freefall** from the Start menu or the tray. Open **Settings > Models**, choose a provider and save its API key (DeepSeek is the default).
-4. Pick a mode. **Drive** uses the real mouse and keyboard; **Background** works inside one target app; **Dry-run** only plans. The default mode can be changed in **Settings > Behaviour**.
+4. Pick a mode. **Drive** uses the real mouse and keyboard; **Background** works inside one target app (so the taskbar, browser tabs and other windows are unavailable); **Dry-run** only plans. The default mode can be changed in **Settings > Behaviour**. The phone shows the current access mode and can switch the PC to Drive with one tap.
 
 Requirements: Windows 10 version 2004 or newer on x64, or Windows 11. The phone remote additionally needs Tailscale on the PC and phone. The full Windows guide is in [clients/windows-gui/README.md](clients/windows-gui/README.md).
 
@@ -84,12 +85,12 @@ Requirements: Android 8.0 or newer. Full setup, controls, security notes and tro
 - [Windows tray app — features, build and known limits](clients/windows-gui/README.md)
 - [Android remote — build and setup](clients/android-remote/README.md)
 - [Phone remote guide — Tailscale, pairing, floating button, live responses](docs/phone-remote.md)
-- [Release notes for 0.7.2.1](https://github.com/CIPHER-000/freefall-windows/releases/tag/windows-v0.7.2.1)
+- [Release notes for 0.7.3.0](https://github.com/CIPHER-000/freefall-windows/releases/tag/windows-v0.7.3.0)
 - [Upstream Freefall README](UPSTREAM-README.md)
 
 ## Status and limits
 
-- Current release: **Windows 0.7.2.1** and **Android 0.3.3**.
+- Current release: **Windows 0.7.3.0** and **Android 0.3.4**.
 - The planner path is still **turn-based**: screenshots are sent to the model, then commands are streamed back and executed. The next major speed step is a realtime/Skydive-class model path for a later release.
 - Phone replies are text and notifications. Spoken phone replies are not implemented yet.
 - Upstream macOS/Linux features and documentation remain in the upstream project; this fork's packaging and focus are Windows and Android.

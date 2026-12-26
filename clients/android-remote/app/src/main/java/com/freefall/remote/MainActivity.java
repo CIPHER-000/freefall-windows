@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private EditText codeInput;
     private EditText taskInput;
     private TextView statusText;
+    private TextView modeText;
     private TextView historyText;
     private Button pairButton;
     private Button sendButton;
@@ -110,6 +111,8 @@ public class MainActivity extends Activity {
     private volatile boolean activityResumed = false;
     private volatile boolean resolvingBaseUrl = false;
     private volatile boolean fastModeChanging = false;
+    private volatile boolean modeSwitching = false;
+    private volatile String pcMode = "";
     private boolean settingFastMode = false;
     private NotificationManager notificationManager;
     private static final String RESPONSE_CHANNEL_ID = "freefall_responses";
@@ -253,6 +256,9 @@ public class MainActivity extends Activity {
 
         statusText = text("Starting...", 14, COLOR_BLUE, true);
         addWithTop(root, statusText, 16);
+        modeText = text("", 12, COLOR_MUTED, true);
+        modeText.setVisibility(View.GONE);
+        addWithTop(root, modeText, 4);
 
         LinearLayout responseCard = new LinearLayout(this);
         responseCard.setOrientation(LinearLayout.VERTICAL);
@@ -1085,6 +1091,83 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void updateModeUi(String mode) {
+        pcMode = mode == null ? "" : mode;
+        if (modeText == null) return;
+        if (pcMode.isEmpty()) {
+            modeText.setVisibility(View.GONE);
+            return;
+        }
+        modeText.setVisibility(View.VISIBLE);
+        if ("drive".equals(pcMode)) {
+            modeText.setText("PC access: Full (Drive mode)");
+            modeText.setTextColor(COLOR_MUTED);
+            modeText.setOnClickListener(null);
+            modeText.setClickable(false);
+            return;
+        }
+        String label;
+        if ("background".equals(pcMode)) {
+            label = "limited to the shared app (Background)";
+        } else if ("dry-run".equals(pcMode)) {
+            label = "Dry-run (no actions)";
+        } else if ("guide".equals(pcMode)) {
+            label = "Guide only (no actions)";
+        } else {
+            label = pcMode;
+        }
+        modeText.setText("PC access: " + label + ". Tap to enable full PC access.");
+        modeText.setTextColor(COLOR_BLUE);
+        modeText.setOnClickListener(v -> switchPcToDrive());
+        modeText.setClickable(true);
+    }
+
+    private void switchPcToDrive() {
+        if (destroyed || !hasConnection()) {
+            setStatus("Pair with the PC first.");
+            return;
+        }
+        if (modeSwitching) return;
+        if ("drive".equals(pcMode)) return;
+        modeSwitching = true;
+        setStatus("Switching the PC to full access (Drive mode)...");
+        io.execute(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("mode", "drive");
+                ApiResult result = request("POST", "/api/mode",
+                        payload.toString().getBytes(StandardCharsets.UTF_8), "application/json");
+                JSONObject response = result.body.isEmpty() ? new JSONObject() : new JSONObject(result.body);
+                boolean ok = result.status == 200 && response.optBoolean("ok");
+                if (!ok) {
+                    final String error = errorFrom(result.body, result.status);
+                    ui(() -> {
+                        modeSwitching = false;
+                        if (result.status == 401) {
+                            token = "";
+                            prefs.edit().remove(KEY_TOKEN).apply();
+                            stopResponseStream();
+                            setStatus("Pairing expired. Enter the new code from the PC and press Pair.");
+                        } else {
+                            setStatus("Full access failed: " + error);
+                        }
+                    });
+                } else {
+                    ui(() -> {
+                        modeSwitching = false;
+                        setStatus("Full PC access enabled.");
+                        startPolling();
+                    });
+                }
+            } catch (Exception exc) {
+                ui(() -> {
+                    modeSwitching = false;
+                    setStatus("Full access error: " + exc.getMessage());
+                });
+            }
+        });
+    }
+
     private void applyState(ApiResult result) {
         if (result.status != 200) {
             setStatus("PC error: " + errorFrom(result.body, result.status));
@@ -1106,6 +1189,7 @@ public class MainActivity extends Activity {
                 status = "Ready. Type a task or hold to talk.";
             }
             setStatus(status);
+            updateModeUi(state.optString("mode", ""));
             sendButton.setText(busy ? "Send correction" : "Send task");
             if (fastModeSwitch != null && !fastModeChanging) {
                 boolean hasFastMode = state.has("fast_mode");

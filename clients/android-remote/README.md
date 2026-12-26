@@ -40,7 +40,7 @@ produces a debug-signed build at `app\build\outputs\apk\debug\app-debug.apk`.
 Install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.3.apk
+adb install -r -g Freefall-Remote-Android-0.3.4.apk
 ```
 
 `-g` grants the microphone permission at install time.
@@ -71,7 +71,7 @@ adb install -r -g Freefall-Remote-Android-0.3.3.apk
    `http://100.x.y.z:8788`. The firewall rule allows only `100.64.0.0/10`;
    keep Windows Firewall enabled. This is still inside Tailscale's encrypted
    tunnel, but prefer the HTTPS Serve address when available.
-   Android Remote 0.3.3 automatically uses `:8788` when a saved direct address
+   Android Remote 0.3.4 automatically uses `:8788` when a saved direct address
    is on `:8787` and the newer helper answers; it falls back to `:8787` for PCs
    still running the older helper. No PC CONNECTION edit is needed, and updating
    the APK keeps the existing pairing. A bare Tailscale address such as
@@ -119,6 +119,14 @@ The Live Response card is an independent scrolling feed. Drag inside it to
 read older or newer replies without moving the outer page. If you are reading
 older replies, newly arriving responses are added without jumping your
 position; when you are at the bottom it follows the newest replies.
+
+The line under the status shows the PC's access mode. **PC access: Full (Drive
+mode)** means Freefall can use the taskbar, browser tabs and any window.
+**Background** means it can only work inside one shared app; **Dry-run** and
+**Guide** do not act. If access is limited, tap that line to switch the PC to
+Drive mode. This requires **Allow Drive mode** on the PC. Phone tasks cannot
+open or close browser tabs, click the taskbar, or use other windows while the
+PC is in Background mode.
 
 If the app is in the background, replies also arrive as Android notifications
 (notifications must be allowed). The stream runs while the app process is alive;

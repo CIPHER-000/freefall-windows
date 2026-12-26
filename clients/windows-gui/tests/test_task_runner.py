@@ -75,3 +75,12 @@ def test_loop_failure_asks_the_user_for_guidance():
     task.error = "stuck: Stopped: the same actions kept repeating without progress"
     backend._decorate_task_error(task)
     assert task.error.endswith("Please tell me what you'd like me to do next.")
+
+
+def test_background_off_target_failure_explains_drive_mode():
+    task = backend.Task(text="open Edge", mode="background", target="Edge")
+    task.error = "stopped: Task stopped: command failed or denied: c_001: off_target_window"
+    task.results.append({"id": "c_001", "ok": False, "error": "off_target_window: the target app is not in front"})
+    backend._decorate_task_error(task)
+    assert "Background mode only controls the shared app" in task.error
+    assert "switch the PC to Drive mode" in task.error

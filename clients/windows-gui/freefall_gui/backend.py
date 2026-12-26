@@ -144,6 +144,13 @@ def _decorate_task_error(task: Task) -> None:
         for phrase in ("kept repeating", "kept returning", "toggling the screen")
     ) and "Please tell me" not in task.error:
         task.error += " Please tell me what you'd like me to do next."
+    if task.mode == "background" and (
+        "off_target_window" in task.error or "off_target_app" in task.error
+    ) and "switch the PC to Drive mode" not in task.error:
+        task.error += (
+            " Background mode only controls the shared app; switch the PC to Drive mode "
+            "for the taskbar, browser tabs, and other windows."
+        )
 
 
 class Install:

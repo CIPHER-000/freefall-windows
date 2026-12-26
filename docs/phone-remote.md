@@ -76,7 +76,7 @@ Download the APK from the
 install it over USB debugging:
 
 ```powershell
-adb install -r -g Freefall-Remote-Android-0.3.3.apk
+adb install -r -g Freefall-Remote-Android-0.3.4.apk
 ```
 
 `-g` grants the microphone permission at install time. On the phone, allow
@@ -143,6 +143,15 @@ PC's fast-mode setting and restarts the PC brain. The switch is disabled while
 a task is running; stop the task first. Changing it from the phone is equivalent
 to changing Settings > Behaviour > Speed on the PC.
 
+The line under the status shows the PC's current access mode. **PC access: Full
+(Drive mode)** gives Freefall the taskbar, browser tabs and every window.
+**Background** limits it to one shared app: it cannot open or close tabs, click
+the taskbar, or switch to another window. **Dry-run** and **Guide** do not act.
+If access is limited, tap the line to switch the PC to Drive mode; this needs
+**Allow Drive mode** in the PC's Behavior settings. The Background limitation
+is deliberate, so tasks that ask for another window stop and tell you to switch
+to Drive instead of retrying the taskbar.
+
 Notifications are delivered while the app process is alive. With the floating
 talk button enabled, its foreground service keeps the process and the response
 stream running while you use other apps.
@@ -198,6 +207,12 @@ screen capture and the mouse/keyboard work.
 
 ## Release history
 
+- **0.7.3.0 / Android 0.3.4** — the phone now shows the PC's access mode (Full
+  Drive, limited Background, Dry-run or Guide) and lets you tap to switch the PC
+  to Drive. Windows Background mode now tells the planner to stop instead of
+  clicking the taskbar or other windows; the Windows prompt guides Drive actions
+  through Start-menu search, Ctrl+T/Ctrl+W and Alt+Space minimizing. Failure
+  messages for `off_target_window` explain the Background limitation.
 - **0.7.2.1 / Android 0.3.3** — the Android Live Response card now scrolls
   independently, shows a scrollbar, and preserves your reading position when
   new replies arrive. Windows has no functional change in this release.

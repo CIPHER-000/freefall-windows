@@ -197,7 +197,9 @@ It can send text or spoken tasks, send a correction while a task is running,
 show recent history, stop the task, and keep a **floating hold-to-talk button**
 over other apps. Its **Live response** card streams the agent's spoken and
 written replies back to the phone, and it shows a **Fast mode on PC** switch.
-Screen capture and computer control remain on the PC.
+It also shows the PC's access mode; if the PC is in Background mode (one shared
+app only), tap the access line to switch it to Drive for the taskbar, tabs and
+other windows. Screen capture and computer control remain on the PC.
 
 The complete setup, controls, security notes and troubleshooting guide is
 [`docs/phone-remote.md`](../../docs/phone-remote.md).

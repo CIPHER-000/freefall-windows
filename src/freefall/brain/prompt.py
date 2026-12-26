@@ -31,7 +31,8 @@ def plain_note(text: str) -> str:
 _MAC_SHORTCUTS = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps.
 - Use app menus by keyboard, never by clicking the menu bar (in drive mode that click is refused): press the item's shortcut (cmd+o, cmd+s, cmd+,), or press cmd+shift+/ to search the Help menu, type the item name, then press down and return."""
 # Off macOS the shortcut key is ctrl; `cmd` (alias win) is the Windows or Super key.
-_WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
+_WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser address bar, ctrl+t to open a tab, ctrl+w to close the current tab, ctrl+tab to switch tabs, and alt+tab to switch apps.
+- To open or switch to an app, use Start (press win, type the name, press return) or alt+tab. Do not click a taskbar icon repeatedly: one click can minimize or restore its window. Click a taskbar icon at most once. To minimize the front window, press alt+space then n, or click its minimize button.
 - On this computer ctrl is the shortcut key. win (also called cmd) is the Windows key: press it alone, never in a shortcut.
 - Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
@@ -147,6 +148,18 @@ BACKGROUND_HINT = (
     'Mission Control) do nothing: open an app with open "Name", and click inside a window before typing or '
     "pressing keys there. An app you open stays behind the window in front in this mode (it never comes to "
     "the front), and keys go to it all the same: never open it again to bring it forward."
+)
+
+# Windows Background mode has no launcher and no macOS Spotlight fallback; the
+# server only adds BACKGROUND_HINT for the macOS app. Without this note the
+# planner keeps trying the taskbar and system shortcuts that this mode refuses.
+WINDOWS_BACKGROUND_HINT = (
+    "Mode: background. Only the shared app is available; the user keeps their pointer and keyboard. "
+    "The taskbar, Start menu, app switching, other apps and other windows are not accessible, and "
+    "system-wide shortcuts, modifier shortcuts (ctrl+t, ctrl+w, alt+tab) and taskbar clicks do not "
+    "work. If the task needs another app, a new or closed tab, the taskbar or another window, stop "
+    "immediately and tell the user to switch Freefall to Drive mode; do not click the taskbar or "
+    "retry off-target windows. Click inside the shared app before typing or pressing keys."
 )
 
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"

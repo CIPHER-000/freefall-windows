@@ -60,7 +60,7 @@ from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
-from .prompt import build_context, system_prompt
+from .prompt import WINDOWS_BACKGROUND_HINT, build_context, system_prompt
 from .stream_guard import StreamGuard
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
@@ -470,6 +470,11 @@ class Brain:
         self.feedback: list[str] = []
         self.transcript: list[str] = []
         self.hints: list[str] = []
+        # The server adds BACKGROUND_HINT only for the macOS app. Windows
+        # Background mode has the same one-app limit, and needs to be told so
+        # it stops instead of clicking the taskbar repeatedly.
+        if self.cfg.background and resolve_platform(self.cfg.platform) == "windows":
+            self.hints.append(WINDOWS_BACKGROUND_HINT)
         # Hints that go to the model but stay out of run logs (the user's memory).
         self.private_hints: list[str] = []
         self.timings: list[ActionTiming] = []

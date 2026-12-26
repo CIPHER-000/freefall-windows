@@ -111,6 +111,10 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     feedback = seen[1][1]
     assert "click 10 10 did not run (background_focus)" in feedback
     assert RECOVERY_HINTS["background_focus"] in feedback and "Drive mode" in feedback
+    # Windows Background mode must explain that the taskbar and other
+    # windows are unavailable, and that Drive mode is the way out.
+    assert "Only the shared app is available" in seen[0][1]
+    assert "switch Freefall to Drive mode" in seen[0][1]
 
 
 @pytest.mark.parametrize(

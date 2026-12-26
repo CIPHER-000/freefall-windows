@@ -35,6 +35,14 @@ def test_pc_prompts_use_ctrl_shortcuts(platform):
     assert "their Mac" not in guide and "computer" in guide
 
 
+def test_windows_prompt_guides_full_access_actions():
+    p = system_prompt(platform="windows")
+    assert "ctrl+w to close the current tab" in p
+    assert "Do not click a taskbar icon repeatedly" in p
+    assert "press alt+space then n" in p
+    assert "To open or switch to an app, use Start" in p
+
+
 def test_macos_prompt_and_the_fallback_to_the_brains_own_os(monkeypatch):
     mac = system_prompt(platform="macos")
     assert "operates a macOS computer" in mac and "cmd+l" in mac

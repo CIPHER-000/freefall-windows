@@ -216,6 +216,30 @@ class FreefallController(QObject):
             self.retry_brain()
         return {"ok": True, "fast_mode": enabled, "restarting": True}
 
+    def remote_set_mode(self, mode: str) -> dict[str, Any]:
+        """Let the paired phone enable Drive (full PC) access.
+
+        The phone app deliberately cannot select Background or Guide, which
+        need the PC's target-app picker.  This is the fix for a phone task that
+        kept hitting off_target_window because the PC default was Background.
+        """
+        mode = (mode or "").strip().lower()
+        if mode != "drive":
+            return {"ok": False, "error": "The phone can only enable Drive mode (full PC access)."}
+        if self.task_busy or self._voice_active or self._transcribing or self._dialog_open:
+            return {"ok": False, "error": "Finish the current task or close Settings on the PC first."}
+        if not self.settings.drive_allowed:
+            return {
+                "ok": False,
+                "error": "Drive mode is off. Enable Allow Drive mode in Freefall Settings on the PC first.",
+            }
+        if self.settings.mode != "drive":
+            if not self.request_mode("drive"):
+                return {"ok": False, "error": "Could not switch the PC to Drive mode."}
+            self.popover.set_settings_changed()
+            LOG.info("phone switched the PC to Drive mode")
+        return {"ok": True, "mode": "drive"}
+
     def remote_submit(self, text: str) -> dict[str, Any]:
         text = " ".join((text or "").split())[:20000]
         if not text:
@@ -634,6 +658,7 @@ class FreefallController(QObject):
             self.settings.drive_allowed = True
         self.settings.mode = mode
         save_settings(self.settings)
+        LOG.info("mode changed: %s", mode)
         return True
 
     def set_target_app(self, app_name: str) -> None:

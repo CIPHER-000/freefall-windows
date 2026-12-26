@@ -373,6 +373,21 @@ class PhoneServer(QObject):
                     status = 200 if result.get("ok") else 409
                     self._send(status, result)
                     return
+                if path == "/api/mode":
+                    try:
+                        data = json.loads(self._body().decode("utf-8"))
+                        mode = str(data.get("mode") or "").strip().lower()
+                    except (ValueError, UnicodeDecodeError, AttributeError):
+                        self._send(400, {"ok": False, "error": "send a mode as JSON"})
+                        return
+                    try:
+                        result = owner.call_ui(owner.controller.remote_set_mode, mode)
+                    except Exception as exc:  # noqa: BLE001
+                        self._send(500, {"ok": False, "error": str(exc)})
+                        return
+                    status = 200 if result.get("ok") else 409
+                    self._send(status, result)
+                    return
                 self._send(404, {"ok": False, "error": "not found"})
 
         return Handler
